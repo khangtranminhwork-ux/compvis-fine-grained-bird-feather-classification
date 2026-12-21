@@ -3,14 +3,21 @@ Example: python train.py --models bcnn --epochs 30
          python train.py --models bcnn resnet50 --epochs 30
          python train.py --models all"""
 import argparse
+import json
 import os
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
+import numpy as np
+from PIL import Image
+from extract_features import extract_dataset
+from feature_extractor import prepare_image
 import pandas as pd
 import torch
 import torch.nn as nn
 from sklearn.model_selection import train_test_split
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Dataset
 
 from data import (FeatherDataset, build_class_map, get_transforms, read_csv,
                   save_class_map)
@@ -23,6 +30,10 @@ def get_args():
     p.add_argument("--models", nargs="+", required=True, help="names or 'all'")
     p.add_argument("--train-csv", default="data/train_all_species.csv")
     p.add_argument("--image-root", default="images")
+    p.add_argument("--feature-dir", default=None,
+                   help="handcrafted feature output directory (default: <out>/features/handcrafted)")
+    p.add_argument("--no-handcrafted", action="store_true",
+                   help="train BCNN from images only")
     p.add_argument("--file-col", default="filename")
     p.add_argument("--label-col", default="species")
     p.add_argument("--out", default="outputs")
@@ -41,15 +52,132 @@ def get_args():
     return p.parse_args()
 
 
+def _normalize_relative_path(path):
+    return os.path.normcase(os.path.normpath(str(path))).replace("\\", "/")
+
+
+class FeatureAugmentedFeatherDataset(Dataset):
+    def __init__(
+        self,
+        df,
+        image_root,
+        class_to_idx,
+        transform,
+        image_size,
+        feature_path,
+        feature_rows,
+    ):
+        self.df = df.reset_index(drop=True)
+        self.image_root = image_root
+        self.class_to_idx = class_to_idx
+        self.transform = transform
+        self.image_size = image_size
+        self.feature_path = feature_path
+        self.feature_rows = feature_rows
+        self._features = None
+
+    def __len__(self):
+        return len(self.df)
+
+    def __getitem__(self, index):
+        row = self.df.iloc[index]
+        relative_path = str(row["path"])
+        feature_index = self.feature_rows.get(
+            _normalize_relative_path(relative_path)
+        )
+        if feature_index is None:
+            raise KeyError(f"No handcrafted features for '{relative_path}'")
+        if self._features is None:
+            self._features = np.load(self.feature_path, mmap_mode="r")
+
+        image_path = os.path.join(self.image_root, relative_path)
+        image_array = prepare_image(image_path, self.image_size)
+        image = self.transform(Image.fromarray(image_array))
+        handcrafted = torch.from_numpy(
+            np.asarray(self._features[feature_index], dtype=np.float32).copy()
+        )
+        label = self.class_to_idx[str(row["label"])]
+        return image, handcrafted, label
+
+
+def _make_feature_augmented_datasets(df, train_df, val_df, class_to_idx, args):
+    feature_dir = os.path.abspath(
+        args.feature_dir or os.path.join(args.out, "features", "handcrafted")
+    )
+    extraction_args = SimpleNamespace(
+        image_root=args.image_root,
+        out=feature_dir,
+        csv=None,
+        file_col=args.file_col,
+        label_col=args.label_col,
+        img_size=args.img_size,
+        batch_size=args.batch_size,
+        no_bcnn=True,
+        bcnn_weights=None,
+        device="cpu",
+    )
+    image_paths = [
+        Path(args.image_root) / path
+        for path in df["path"].drop_duplicates()
+    ]
+    extract_dataset(extraction_args, image_paths=image_paths)
+
+    metadata_path = os.path.join(feature_dir, "metadata.csv")
+    metadata = pd.read_csv(metadata_path)
+    feature_path = os.path.join(feature_dir, "features.npy")
+    feature_matrix = np.load(feature_path, mmap_mode="r")
+    if len(metadata) != feature_matrix.shape[0]:
+        raise RuntimeError("Feature metadata and matrix have different row counts")
+
+    feature_rows = {
+        _normalize_relative_path(path): row
+        for row, path in enumerate(metadata["path"])
+    }
+    requested_paths = {
+        _normalize_relative_path(path) for path in df["path"]
+    }
+    missing = requested_paths - set(feature_rows)
+    if missing:
+        raise RuntimeError(
+            f"Missing handcrafted features for {len(missing)} training images"
+        )
+    handcrafted_dim = int(feature_matrix.shape[1])
+    del feature_matrix
+
+    transform = get_transforms(args.img_size, train=False)
+    train_dataset = FeatureAugmentedFeatherDataset(
+        train_df, args.image_root, class_to_idx, transform, args.img_size,
+        feature_path, feature_rows,
+    )
+    val_dataset = FeatureAugmentedFeatherDataset(
+        val_df, args.image_root, class_to_idx, transform, args.img_size,
+        feature_path, feature_rows,
+    )
+    return train_dataset, val_dataset, handcrafted_dim, feature_dir
+
+
 def run_epoch(model, loader, loss_fn, device, opt=None, scaler=None, clip=0.0):
     train = opt is not None
     model.train(train)
     tot_loss = correct = n = 0
     with torch.set_grad_enabled(train):
-        for x, y in loader:
+        for batch in loader:
+            if len(batch) == 2:
+                x, y = batch
+                handcrafted = None
+            elif len(batch) == 3:
+                x, handcrafted, y = batch
+            else:
+                raise ValueError(f"Expected 2 or 3 batch items, got {len(batch)}")
             x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+            if handcrafted is not None:
+                handcrafted = handcrafted.to(device, non_blocking=True)
             with torch.autocast(device_type=device.type, enabled=device.type == "cuda"):
-                out = model(x)
+                out = (
+                    model(x, handcrafted)
+                    if handcrafted is not None
+                    else model(x)
+                )
                 loss = loss_fn(out, y)
             if train:
                 opt.zero_grad(set_to_none=True)
@@ -70,14 +198,22 @@ def make_opt(model, lr, wd):
                            lr=lr, momentum=0.9, weight_decay=wd)
 
 
-def train_model(name, args, tr_ds, va_ds, num_classes, device):
+def train_model(name, args, tr_ds, va_ds, num_classes, device,
+                handcrafted_dim=0, feature_dir=None):
     out_dir = os.path.join(args.out, "weights", name)
     os.makedirs(out_dir, exist_ok=True)
     tl = DataLoader(tr_ds, args.batch_size, shuffle=True, num_workers=args.workers,
                     pin_memory=True, drop_last=True)
     vl = DataLoader(va_ds, args.batch_size, num_workers=args.workers, pin_memory=True)
 
-    model = build_model(name, num_classes).to(device)
+    model_kwargs = {"handcrafted_dim": handcrafted_dim} if name == "bcnn" else {}
+    model = build_model(name, num_classes, **model_kwargs).to(device)
+    if handcrafted_dim:
+        with open(os.path.join(out_dir, "model_config.json"), "w") as config_file:
+            json.dump({
+                "handcrafted_dim": handcrafted_dim,
+                "feature_dir": feature_dir,
+            }, config_file, indent=2)
     loss_fn = nn.CrossEntropyLoss()
     scaler = torch.amp.GradScaler(enabled=device.type == "cuda")
     has_freeze = hasattr(model, "set_backbone_trainable") and args.warmup_epochs > 0
@@ -134,9 +270,29 @@ def main():
     va_ds = FeatherDataset(va_df, args.image_root, cmap, get_transforms(args.img_size, False))
     print(f"{len(cmap)} classes | train {len(tr_ds)} | val {len(va_ds)} | models {names}")
 
+    fused_tr_ds = fused_va_ds = None
+    handcrafted_dim = 0
+    feature_dir = None
+    if "bcnn" in names and not args.no_handcrafted:
+        fused_tr_ds, fused_va_ds, handcrafted_dim, feature_dir = (
+            _make_feature_augmented_datasets(df, tr_df, va_df, cmap, args)
+        )
+        print(f"BCNN handcrafted descriptor: {handcrafted_dim} dimensions")
+
     for name in names:
         try:
-            train_model(name, args, tr_ds, va_ds, len(cmap), device)
+            model_tr_ds, model_va_ds = tr_ds, va_ds
+            model_feature_dim = 0
+            model_feature_dir = None
+            if name == "bcnn" and fused_tr_ds is not None:
+                model_tr_ds, model_va_ds = fused_tr_ds, fused_va_ds
+                model_feature_dim = handcrafted_dim
+                model_feature_dir = feature_dir
+            train_model(
+                name, args, model_tr_ds, model_va_ds, len(cmap), device,
+                handcrafted_dim=model_feature_dim,
+                feature_dir=model_feature_dir,
+            )
         except Exception as e:           # one failing model shouldn't kill the rest
             print(f"[{name}] FAILED: {e!r}")
 
