@@ -1,0 +1,19 @@
+# Ignore model weight files
+*.pt
+*.pth
+*.h5
+*.onnx
+
+# Ignore weight directories / large output folders
+outputs_top50/weights/
+outputs_top50/
+
+# Ignore Python cache & environments
+__pycache__/
+*.pyc
+venv/
+.env/
+
+# If you have a local image dataset folder, ignore it too:
+# dataset/
+# data/
