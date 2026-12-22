@@ -149,9 +149,15 @@ def extract_dataset(args, image_paths=None):
     finally:
         if feature_map is not None:
             feature_map.flush()
+            del feature_map
+        import gc;
+        gc.collect()
         for temporary_path in (feature_temp, metadata_temp, schema_temp):
-            if temporary_path.exists():
-                temporary_path.unlink()
+            try:
+                if temporary_path.exists():
+                    temporary_path.unlink()
+            except OSError:
+                pass
 
     print(f"Extracted {len(paths)} images")
     print(f"Features: {feature_path}")

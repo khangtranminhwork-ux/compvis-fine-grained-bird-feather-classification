@@ -242,4 +242,4 @@ def main():
 if __name__ == "__main__":
     main()
 
-# python visualization.py --out outputs_top50 --models bcnn --image-root images
+# python visualization.py --out outputs_top100 --models bcnn --image-root images

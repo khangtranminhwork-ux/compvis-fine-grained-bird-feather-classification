@@ -49,6 +49,8 @@ def get_args():
     p.add_argument("--val-frac", type=float, default=0.1)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--force-extract", action="store_true",
+                   help="re-extract handcrafted features even if cached files exist")
     return p.parse_args()
 
 
@@ -120,11 +122,22 @@ def _make_feature_augmented_datasets(df, train_df, val_df, class_to_idx, args):
         Path(args.image_root) / path
         for path in df["path"].drop_duplicates()
     ]
-    extract_dataset(extraction_args, image_paths=image_paths)
+
 
     metadata_path = os.path.join(feature_dir, "metadata.csv")
-    metadata = pd.read_csv(metadata_path)
     feature_path = os.path.join(feature_dir, "features.npy")
+
+    cache_exists = os.path.exists(feature_path) and os.path.exists(metadata_path)
+
+    # Re-extract if cache is missing OR if --force-extract was passed
+    if not cache_exists or args.force_extract:
+        if args.force_extract and cache_exists:
+            print(f"--force-extract set: Re-extracting features to {feature_dir}...")
+        extract_dataset(extraction_args, image_paths=image_paths)
+    else:
+        print(f"Reusing existing handcrafted features from {feature_dir}")
+
+    metadata = pd.read_csv(metadata_path)
     feature_matrix = np.load(feature_path, mmap_mode="r")
     if len(metadata) != feature_matrix.shape[0]:
         raise RuntimeError("Feature metadata and matrix have different row counts")
@@ -200,13 +213,16 @@ def make_opt(model, lr, wd):
 
 def train_model(name, args, tr_ds, va_ds, num_classes, device,
                 handcrafted_dim=0, feature_dir=None):
+
+    model_start_time = time.time()
+
     out_dir = os.path.join(args.out, "weights", name)
     os.makedirs(out_dir, exist_ok=True)
     tl = DataLoader(tr_ds, args.batch_size, shuffle=True, num_workers=args.workers,
                     pin_memory=True, drop_last=True)
     vl = DataLoader(va_ds, args.batch_size, num_workers=args.workers, pin_memory=True)
 
-    model_kwargs = {"handcrafted_dim": handcrafted_dim} if name == "bcnn" else {}
+    model_kwargs = {"handcrafted_dim": handcrafted_dim} if handcrafted_dim > 0 else {}
     model = build_model(name, num_classes, **model_kwargs).to(device)
     if handcrafted_dim:
         with open(os.path.join(out_dir, "model_config.json"), "w") as config_file:
@@ -253,6 +269,22 @@ def train_model(name, args, tr_ds, va_ds, num_classes, device,
         print(f"[{name}] ep {ep}/{args.epochs} train {tra:.3f} val {vaa:.3f} ({time.time()-t0:.0f}s)")
     print(f"[{name}] best val acc {best:.4f}")
 
+    total_elapsed = time.time() - model_start_time
+
+    timer_dir = os.path.join(args.out, "timer", name)
+
+    os.makedirs(timer_dir, exist_ok=True)
+    with open(os.path.join(timer_dir, "training_time.json"), "w") as f:
+        json.dump({
+            "model": name,
+            "output_dir": args.out,
+            "total_seconds": round(total_elapsed, 2),
+            "formatted_time": f"{int(total_elapsed // 3600)}h {int((total_elapsed % 3600) // 60)}m {int(total_elapsed % 60)}s",
+            "epochs": args.epochs,
+            "seconds_per_epoch": round(total_elapsed / max(1, args.epochs), 2)
+        }, f, indent=2)
+    print(f"[{name}] Training time saved to {timer_dir}")
+
 
 def main():
     args = get_args()
@@ -270,24 +302,33 @@ def main():
     va_ds = FeatherDataset(va_df, args.image_root, cmap, get_transforms(args.img_size, False))
     print(f"{len(cmap)} classes | train {len(tr_ds)} | val {len(va_ds)} | models {names}")
 
+    model_needs_handcrafted = {}
+    for name in names:
+        probe = build_model(name, len(cmap), pretrained=False)
+        model_needs_handcrafted[name] = getattr(probe, "uses_handcrafted", False) and not args.no_handcrafted
+        del probe
+
     fused_tr_ds = fused_va_ds = None
     handcrafted_dim = 0
     feature_dir = None
-    if "bcnn" in names and not args.no_handcrafted:
+
+    # Only extract if at least one model in this run actually needs handcrafted features
+    if any(model_needs_handcrafted.values()):
         fused_tr_ds, fused_va_ds, handcrafted_dim, feature_dir = (
             _make_feature_augmented_datasets(df, tr_df, va_df, cmap, args)
         )
-        print(f"BCNN handcrafted descriptor: {handcrafted_dim} dimensions")
+        print(f"Handcrafted descriptor extracted: {handcrafted_dim} dimensions")
 
     for name in names:
         try:
-            model_tr_ds, model_va_ds = tr_ds, va_ds
-            model_feature_dim = 0
-            model_feature_dir = None
-            if name == "bcnn" and fused_tr_ds is not None:
+            if model_needs_handcrafted.get(name, False) and fused_tr_ds is not None:
                 model_tr_ds, model_va_ds = fused_tr_ds, fused_va_ds
                 model_feature_dim = handcrafted_dim
                 model_feature_dir = feature_dir
+            else:
+                model_tr_ds, model_va_ds = tr_ds, va_ds
+                model_feature_dim = 0
+                model_feature_dir = None
             train_model(
                 name, args, model_tr_ds, model_va_ds, len(cmap), device,
                 handcrafted_dim=model_feature_dim,
@@ -301,4 +342,8 @@ if __name__ == "__main__":
     main()
 
 
-# python train.py --models bcnn --train-csv data/train_top_50_species.csv --image-root images --out outputs_top50 --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
+
+# python train.py --models bcnn --train-csv data/train_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
+# python train.py --models bcnn_fusion --train-csv data/train_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
+
+

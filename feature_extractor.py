@@ -17,6 +17,8 @@ from skimage.filters import threshold_otsu
 from skimage.measure import find_contours, label, regionprops
 from skimage.morphology import binary_closing, disk, remove_small_objects
 
+import warnings
+warnings.filterwarnings("ignore", category=FutureWarning)
 
 COLOR_BINS = (16, 8, 8)
 LBP_POINTS = 8
