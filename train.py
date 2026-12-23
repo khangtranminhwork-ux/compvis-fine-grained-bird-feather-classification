@@ -10,17 +10,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
-from PIL import Image
 from extract_features import extract_dataset
-from feature_extractor import prepare_image
 import pandas as pd
 import torch
 import torch.nn as nn
 from sklearn.model_selection import train_test_split
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader
 
-from data import (FeatherDataset, build_class_map, get_transforms, read_csv,
-                  save_class_map)
+from data import (FeatherDataset, FeatureAugmentedFeatherDataset, build_class_map,
+                  get_transforms, normalize_relative_path, read_csv, save_class_map)
 import models  # noqa: F401  (registers all models)
 from registry import build_model, resolve_names
 
@@ -52,54 +50,6 @@ def get_args():
     p.add_argument("--force-extract", action="store_true",
                    help="re-extract handcrafted features even if cached files exist")
     return p.parse_args()
-
-
-def _normalize_relative_path(path):
-    return os.path.normcase(os.path.normpath(str(path))).replace("\\", "/")
-
-
-class FeatureAugmentedFeatherDataset(Dataset):
-    def __init__(
-        self,
-        df,
-        image_root,
-        class_to_idx,
-        transform,
-        image_size,
-        feature_path,
-        feature_rows,
-    ):
-        self.df = df.reset_index(drop=True)
-        self.image_root = image_root
-        self.class_to_idx = class_to_idx
-        self.transform = transform
-        self.image_size = image_size
-        self.feature_path = feature_path
-        self.feature_rows = feature_rows
-        self._features = None
-
-    def __len__(self):
-        return len(self.df)
-
-    def __getitem__(self, index):
-        row = self.df.iloc[index]
-        relative_path = str(row["path"])
-        feature_index = self.feature_rows.get(
-            _normalize_relative_path(relative_path)
-        )
-        if feature_index is None:
-            raise KeyError(f"No handcrafted features for '{relative_path}'")
-        if self._features is None:
-            self._features = np.load(self.feature_path, mmap_mode="r")
-
-        image_path = os.path.join(self.image_root, relative_path)
-        image_array = prepare_image(image_path, self.image_size)
-        image = self.transform(Image.fromarray(image_array))
-        handcrafted = torch.from_numpy(
-            np.asarray(self._features[feature_index], dtype=np.float32).copy()
-        )
-        label = self.class_to_idx[str(row["label"])]
-        return image, handcrafted, label
 
 
 def _make_feature_augmented_datasets(df, train_df, val_df, class_to_idx, args):
@@ -143,11 +93,11 @@ def _make_feature_augmented_datasets(df, train_df, val_df, class_to_idx, args):
         raise RuntimeError("Feature metadata and matrix have different row counts")
 
     feature_rows = {
-        _normalize_relative_path(path): row
+        normalize_relative_path(path): row
         for row, path in enumerate(metadata["path"])
     }
     requested_paths = {
-        _normalize_relative_path(path) for path in df["path"]
+        normalize_relative_path(path) for path in df["path"]
     }
     missing = requested_paths - set(feature_rows)
     if missing:
@@ -157,13 +107,12 @@ def _make_feature_augmented_datasets(df, train_df, val_df, class_to_idx, args):
     handcrafted_dim = int(feature_matrix.shape[1])
     del feature_matrix
 
-    transform = get_transforms(args.img_size, train=False)
     train_dataset = FeatureAugmentedFeatherDataset(
-        train_df, args.image_root, class_to_idx, transform, args.img_size,
+        train_df, args.image_root, class_to_idx, get_transforms(args.img_size, True),
         feature_path, feature_rows,
     )
     val_dataset = FeatureAugmentedFeatherDataset(
-        val_df, args.image_root, class_to_idx, transform, args.img_size,
+        val_df, args.image_root, class_to_idx, get_transforms(args.img_size, False),
         feature_path, feature_rows,
     )
     return train_dataset, val_dataset, handcrafted_dim, feature_dir
@@ -218,8 +167,10 @@ def train_model(name, args, tr_ds, va_ds, num_classes, device,
 
     out_dir = os.path.join(args.out, "weights", name)
     os.makedirs(out_dir, exist_ok=True)
+    # own generator: every model gets the same batch order and augmentations
     tl = DataLoader(tr_ds, args.batch_size, shuffle=True, num_workers=args.workers,
-                    pin_memory=True, drop_last=True)
+                    pin_memory=True, drop_last=True,
+                    generator=torch.Generator().manual_seed(args.seed))
     vl = DataLoader(va_ds, args.batch_size, num_workers=args.workers, pin_memory=True)
 
     model_kwargs = {"handcrafted_dim": handcrafted_dim} if handcrafted_dim > 0 else {}

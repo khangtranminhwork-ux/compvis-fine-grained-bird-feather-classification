@@ -13,47 +13,12 @@ from torch.utils.data import DataLoader
 from pathlib import Path
 from types import SimpleNamespace
 import numpy as np
-from PIL import Image
-from torch.utils.data import Dataset
 from extract_features import extract_dataset
-from feature_extractor import prepare_image
 
-from data import FeatherDataset, get_transforms, load_class_map, read_csv
+from data import (FeatherDataset, FeatureAugmentedFeatherDataset, get_transforms,
+                  load_class_map, normalize_relative_path, read_csv)
 import models  # noqa: F401  (registers all models)
 from registry import build_model, resolve_names
-
-def _normalize_relative_path(path):
-    return os.path.normcase(os.path.normpath(str(path))).replace("\\", "/")
-
-
-class FeatureAugmentedFeatherDataset(Dataset):
-    def __init__(self, df, image_root, class_to_idx, transform, image_size, feature_path, feature_rows):
-        self.df = df.reset_index(drop=True)
-        self.image_root = image_root
-        self.class_to_idx = class_to_idx
-        self.transform = transform
-        self.image_size = image_size
-        self.feature_path = feature_path
-        self.feature_rows = feature_rows
-        self._features = None
-
-    def __len__(self):
-        return len(self.df)
-
-    def __getitem__(self, index):
-        row = self.df.iloc[index]
-        rel_path = str(row["path"])
-        feat_idx = self.feature_rows.get(_normalize_relative_path(rel_path))
-        if feat_idx is None:
-            raise KeyError(f"No handcrafted features for '{rel_path}'")
-        if self._features is None:
-            self._features = np.load(self.feature_path, mmap_mode="r")
-
-        img_arr = prepare_image(os.path.join(self.image_root, rel_path), self.image_size)
-        img = self.transform(Image.fromarray(img_arr))
-        handcrafted = torch.from_numpy(np.asarray(self._features[feat_idx], dtype=np.float32).copy())
-        return img, handcrafted, self.class_to_idx[str(row["label"])]
-
 
 def _make_test_feature_dataset(df, cmap, args):
     feat_dir = os.path.abspath(os.path.join(args.out, "features", "handcrafted_test"))
@@ -64,9 +29,9 @@ def _make_test_feature_dataset(df, cmap, args):
     )
     extract_dataset(ext_args, image_paths=[Path(args.image_root) / p for p in df["path"].drop_duplicates()])
     meta = pd.read_csv(os.path.join(feat_dir, "metadata.csv"))
-    feat_rows = {_normalize_relative_path(p): r for r, p in enumerate(meta["path"])}
+    feat_rows = {normalize_relative_path(p): r for r, p in enumerate(meta["path"])}
     return FeatureAugmentedFeatherDataset(df, args.image_root, cmap, get_transforms(args.img_size, False),
-                                         args.img_size, os.path.join(feat_dir, "features.npy"), feat_rows)
+                                         os.path.join(feat_dir, "features.npy"), feat_rows)
 
 
 def get_args():

@@ -1,7 +1,9 @@
 import json
 import os
 
+import numpy as np
 import pandas as pd
+import torch
 from PIL import Image
 from torch.utils.data import Dataset
 from torchvision import transforms as T
@@ -82,3 +84,27 @@ class FeatherDataset(Dataset):
         r = self.df.iloc[i]
         img = Image.open(os.path.join(self.root, r["path"])).convert("RGB")
         return self.tf(img), self.c2i[str(r["label"])]
+
+
+def normalize_relative_path(path):
+    return os.path.normcase(os.path.normpath(str(path))).replace("\\", "/")
+
+
+class FeatureAugmentedFeatherDataset(FeatherDataset):
+    """Same image and label as FeatherDataset, plus the handcrafted vector."""
+
+    def __init__(self, df, image_root, class_to_idx, transform, feature_path, feature_rows):
+        super().__init__(df, image_root, class_to_idx, transform)
+        self.feature_path, self.feature_rows = feature_path, feature_rows
+        self._features = None
+
+    def __getitem__(self, i):
+        image, label = super().__getitem__(i)
+        path = self.df.iloc[i]["path"]
+        row = self.feature_rows.get(normalize_relative_path(path))
+        if row is None:
+            raise KeyError(f"No handcrafted features for '{path}'")
+        if self._features is None:
+            self._features = np.load(self.feature_path, mmap_mode="r")
+        handcrafted = torch.from_numpy(np.array(self._features[row], dtype=np.float32))
+        return image, handcrafted, label

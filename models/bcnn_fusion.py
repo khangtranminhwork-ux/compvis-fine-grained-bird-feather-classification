@@ -43,7 +43,8 @@ class BCNNFusion(nn.Module):
         b = self.extract_features(x)
         if self.handcrafted_dim > 0 and handcrafted is not None:
             h = nn.functional.normalize(handcrafted.float(), dim=1)
-            feat = nn.functional.normalize(torch.cat([b, h], dim=1), dim=1)
+            # no second normalisation: the bilinear part stays identical to bcnn
+            feat = torch.cat([b, h], dim=1)
         else:
             feat = b
         return self.fc(feat)
