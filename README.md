@@ -29,7 +29,7 @@ Top-100 species, 224 px, batch size 16, 20 epochs (5 warm-up), seed 42, best val
 - Handcrafted features give no clear gain. ResNet-50 is significantly worse with them.
 - EfficientNet-B0 is the most efficient choice.
 
-Caveats: one seed; no per-model hyperparameter tuning; fusion inference times exclude handcrafted feature extraction; no exact or near-identical train/test images were found, but different photos of the same specimen have not been checked.
+Caveats: one seed; no per-model hyperparameter tuning; fusion inference times exclude handcrafted feature extraction. No byte-identical or near-identical train/test images were found, but some train and test images appear to come from the same specimen sheet. The provided split is not grouped by specimen, so accuracy on unseen specimens may be considerably lower.
 
 A single B-CNN run on the top-50 split was used beforehand as a pilot to check that the pipeline runs end to end. It is not part of the benchmark.
 
@@ -75,7 +75,9 @@ Each block is L2-normalised and weighted, then the blocks are concatenated. Fusi
 ├── test.py                predictions, top-1/top-5, inference time
 ├── metrics.py             macro-F1, precision, recall
 ├── visualization.py       per-model and comparison figures
+├── check_duplicates.py    train/test duplicate check (top-100 split)
 └── outputs_<split>/       one folder per experiment
+
 ```
 
 ## Setup
@@ -105,6 +107,12 @@ python test.py --models $MODELS --test-csv data/test_top_100_species.csv \
 # 3. Metrics and figures
 python metrics.py --out outputs_top100
 python visualization.py --out outputs_top100 --image-root images
+```
+
+To repeat the train/test duplicate check, run this from the repository root:
+
+```bash
+python check_duplicates.py
 ```
 
 The commands use bash syntax. In PowerShell, write the model names directly after `--models` and put each command on one line.
@@ -144,6 +152,7 @@ Optional class attributes and methods: `hparams` (learning rates and weight deca
 
 - [x] Data pipeline and modular framework
 - [x] Four backbones and their fusion variants, benchmarked on top-100
+- [ ] Specimen-grouped train/validation/test split
 - [ ] Repeat with several seeds
 - [ ] Ablation of the handcrafted feature blocks
 - [ ] FLOPs and end-to-end inference time

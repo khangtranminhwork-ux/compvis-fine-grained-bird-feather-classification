@@ -14,7 +14,6 @@ venv/
 *.h5
 *.onnx
 outputs_top50/weights/
-outputs_top100/weights/
 
 # Ignore large feature arrays & raw binary datasets
 *.npy
