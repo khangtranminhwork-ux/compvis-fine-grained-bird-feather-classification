@@ -2,170 +2,154 @@
 
 Course project (COMP3040 Computer Vision, VinUniversity). Given an image of a single feather, predict the bird species. We use the public [Feathers v1 dataset](https://github.com/feathers-dataset/feathersv1-dataset).
 
-The code is a small modular framework: models, training, testing and plotting are separate stages that communicate only through files, so any stage can be re-run without repeating the others and new models can be added with one file.
+The code is a small modular framework: models, training, testing and plotting are separate stages that communicate through files, so a stage can be re-run on its own and a new model can be added with one file.
 
-**Current status:** data pipeline, framework and the B-CNN benchmark are done. More comparison models (ResNet-50, EfficientNet, ViT/Swin) are in progress. See [Results](#results) and [Roadmap](#roadmap).
+**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split.
+
+## Results
+
+Top-100 species, 224 px, batch size 16, 20 epochs (5 warm-up), seed 42, best validation checkpoint, 2,988 test images.
+
+| Model | Top-1 (%) | Top-5 (%) | Macro-F1 (%) | Params (M) | Train (min) | ms / image |
+|---|---|---|---|---|---|---|
+| ResNet-50 | **97.86** | 99.70 | **97.73** | 23.7 | 31.9 | 9.59 |
+| ResNet-50 fusion | 97.09 | 99.67 | 96.80 | 26.4 | 32.3 | 8.99 |
+| Swin-T fusion | 97.05 | **99.77** | 96.93 | 30.3 | 43.4 | 10.58 |
+| Swin-T | 96.99 | **99.77** | 96.80 | 27.6 | 42.2 | 10.77 |
+| EfficientNet-B0 fusion | 96.29 | 99.60 | 96.07 | 6.9 | 24.0 | **7.08** |
+| EfficientNet-B0 | 95.85 | 99.33 | 95.62 | **4.1** | **23.3** | 7.10 |
+| B-CNN fusion | 95.48 | 99.43 | 95.13 | 43.7 | 52.4 | 11.13 |
+| B-CNN | 95.15 | 99.23 | 94.92 | 40.9 | 52.2 | 11.80 |
+
+![Accuracy with 95% intervals](outputs_top100/figures/compare/01_leaderboard.png)
+
+![Accuracy against cost](outputs_top100/figures/compare/04_accuracy_vs_cost.png)
+
+- ResNet-50 has the highest accuracy. Its lead over Swin-T and Swin-T fusion is not statistically significant (McNemar test, Holm correction).
+- Handcrafted features give no clear gain. ResNet-50 is significantly worse with them.
+- EfficientNet-B0 is the most efficient choice.
+
+Caveats: one seed; no per-model hyperparameter tuning; fusion inference times exclude handcrafted feature extraction; no exact or near-identical train/test images were found, but different photos of the same specimen have not been checked.
+
+A single B-CNN run on the top-50 split was used beforehand as a pilot to check that the pipeline runs end to end. It is not part of the benchmark.
+
+## Models
+
+| Name (`--models`) | Description |
+|---|---|
+| `bcnn` | VGG16 with symmetric bilinear pooling |
+| `resnet50` | ResNet-50 |
+| `efficientnet_b0` | EfficientNet-B0 |
+| `swin_t` | Swin Transformer Tiny |
+| `<name>_fusion` | The same backbone plus the handcrafted descriptor |
+
+All backbones start from ImageNet weights.
+
+## Handcrafted features
+
+`feature_extractor.py` pads each image to a white square and computes a 27,245-dimensional descriptor at 224 px:
+
+| Block | Content | Dimensions |
+|---|---|---|
+| Colour | HSV histograms | 32 |
+| Texture | LBP histogram and GLCM statistics | 28 |
+| Shape | HOG, mask geometry, contour profile and Fourier descriptors | 26,303 |
+| Spatial | Colour and LBP histograms on 1x1, 2x2 and 4x4 grids | 882 |
+
+Each block is L2-normalised and weighted, then the blocks are concatenated. Fusion models join this vector to the image features before the linear classifier.
+
+`train.py` extracts the features automatically and caches them in `<out>/features/handcrafted/`. The cache is not checked against `--img-size`, so pass `--force-extract` after changing the image size or the extractor. `test.py` extracts test features into `<out>/features/handcrafted_test/`.
 
 ## Project layout
 
 ```
 .
-├── data/                      CSV splits from Feathers v1 (train/test, all / top-100 / top-50 species)
-├── images/                    images/<order>/<species>/<image>.jpg
-├── models/
-│   ├── __init__.py            auto-imports every model file in this package
-│   └── bcnn.py                B-CNN (VGG16 backbone, symmetric bilinear pooling)
-├── registry.py                @register("name"), build_model, resolve_names
-├── data.py                    CSV reading, filename -> path index, class map, dataset, transforms
-├── train.py                   train one or many models -> weights + history
-├── test.py                    evaluate one or many models -> predictions + summary CSV
-├── metrics.py                 macro-F1 etc. from the prediction CSVs
-├── visualization.py           figures from the CSVs (no GPU needed)
-├── requirements.txt
-└── outputs_<split>/           created by the scripts (one folder per experiment, see below)
+├── data/                  CSV splits (all, top-100, top-50 species)
+├── images/                images/<order>/<species>/<image>.jpg
+├── models/                one file per model, imported automatically
+├── registry.py            @register("name"), build_model, resolve_names
+├── data.py                CSV reading, datasets, transforms
+├── feature_extractor.py   handcrafted descriptor
+├── extract_features.py    batch extraction to features.npy + metadata.csv
+├── train.py               weights, history, training time
+├── test.py                predictions, top-1/top-5, inference time
+├── metrics.py             macro-F1, precision, recall
+├── visualization.py       per-model and comparison figures
+└── outputs_<split>/       one folder per experiment
 ```
 
 ## Setup
 
 ```bash
-pip install -r requirements.txt     # torch, torchvision, pandas, scikit-learn, pillow
-pip install matplotlib              # for visualization.py
+pip install -r requirements.txt
 ```
 
-Pretrained ImageNet weights are downloaded automatically on first use (VGG16 is about 528 MB). A CUDA GPU is strongly recommended; the B-CNN runs below were done on a 4 GB laptop RTX 3050.
-
-## Data
-
-Each CSV row has three columns: `filename`, `order`, `species`. The label used for classification is `species`.
-
-Images are expected under `images/<order>/<species>/`. The CSV only stores the filename, so `data.py` scans the image folder once and builds a `filename -> relative path` index. This means the folder naming does not matter. Files listed in a CSV but missing on disk are reported (with a count) and dropped.
-
-Other data behaviour:
-
-- A **10% validation split** is held out from the training CSV, stratified by species with a fixed seed, and used to pick the best checkpoint. The test CSV is never used in training.
-- **Preprocessing:** RGB conversion, ImageNet normalisation. Training augmentation is resize to 1.125x the target size, random crop and random horizontal flip. Evaluation is a plain resize.
-- The class-to-index mapping is saved to `classes.json` at training time and reloaded at test time so both stages always agree.
-
-Available splits in `data/` (each has a train and test file):
-
-| Split | Files |
-|---|---|
-| All species (594 classes) | `train_all_species.csv`, `test_all_species.csv` |
-| Top 100 species | `train_top_100_species.csv`, `test_top_100_species.csv` |
-| Top 50 species | `train_top_50_species.csv`, `test_top_50_species.csv` |
+Pretrained weights are downloaded on first use. A CUDA GPU is strongly recommended; our runs used a 4 GB laptop RTX 3050.
 
 ## Usage
 
-Always use a **separate `--out` folder per split** (for example `outputs_top50`), because the class mapping and weights are stored there. Use the same `--out`, `--image-root` and `--img-size` for training and testing.
-
-### 1. Train
+Use a separate `--out` folder per split, and the same `--out`, `--image-root` and `--img-size` for training and testing. Pass `--img-size 224` to reproduce our results (the scripts default to 448).
 
 ```bash
-python train.py --models bcnn \
-  --train-csv data/train_top_50_species.csv --image-root images --out outputs_top50 \
-  --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
+MODELS="bcnn bcnn_fusion resnet50 resnet50_fusion efficientnet_b0 efficientnet_b0_fusion swin_t swin_t_fusion"
+
+# 1. Train
+python train.py --models $MODELS --train-csv data/train_top_100_species.csv \
+  --image-root images --out outputs_top100 --img-size 224 --batch-size 16 \
+  --epochs 20 --warmup-epochs 5
+
+# 2. Test
+python test.py --models $MODELS --test-csv data/test_top_100_species.csv \
+  --image-root images --out outputs_top100 --img-size 224 --batch-size 16
+
+# 3. Metrics and figures
+python metrics.py --out outputs_top100
+python visualization.py --out outputs_top100 --image-root images
 ```
 
-`--models` takes one or more names (`--models bcnn resnet50`) or `all`. Models are trained one after another; if one fails the error is logged and the rest continue.
+The commands use bash syntax. In PowerShell, write the model names directly after `--models` and put each command on one line.
 
-Output per model in `outputs_top50/weights/<model>/`:
+- `--models all` selects every registered model. A failed model is logged and the others continue, so search the log for `FAILED`.
+- `metrics.py --models ...` overwrites `metrics.csv` with only the models listed; omit `--models` to include all.
+- `visualization.py --only compare` draws only the comparison figures. `--font-scale 1.2` enlarges text.
 
-- `best.pt` (best validation accuracy), `last.pt`
-- `history.csv` (per-epoch train/val loss and accuracy)
+### Outputs
 
-Also written once: `outputs_top50/classes.json`.
-
-**Hyperparameters** are resolved in this order: command-line flag, then the model's own `hparams` attribute, then global defaults (lr 1e-3, finetune lr 1e-4, weight decay 5e-4). Gradient clipping defaults to 5.0 (`--clip-grad 0` disables it). Models that define `set_backbone_trainable()` get a frozen-backbone warm-up for `--warmup-epochs` epochs, then full fine-tuning with a cosine schedule.
-
-### 2. Test
-
-```bash
-python test.py --models bcnn \
-  --test-csv data/test_top_50_species.csv --image-root images --out outputs_top50 \
-  --img-size 224 --batch-size 16
-```
-
-Use `--weights last` to evaluate `last.pt` instead of `best.pt`.
-
-Output in `outputs_top50/results/`:
-
-- `<model>_predictions.csv`: per image `path, label, pred, confidence, correct`
-- `summary.csv`: top-1, top-5 and number of images per model. Existing rows are kept; re-testing a model replaces only that model's row.
-
-### 3. Metrics and figures
-
-```bash
-python metrics.py --out outputs_top50 --models bcnn
-python visualization.py --out outputs_top50 --models bcnn --image-root images
-```
-
-`metrics.py` writes `results/metrics.csv` (accuracy, macro/weighted F1, macro precision/recall).
-
-`visualization.py` reads only CSVs and writes PNGs to `outputs_top50/figures/`: training curves, model comparison, confusion matrix, per-species accuracy, per-order accuracy, confidence histogram, most common confusions, and a gallery of confident mistakes. Use `--only curves compare confusion ...` to select plots and `--models all` to include every model found in the output folder.
+| Path under `outputs_<split>/` | Content |
+|---|---|
+| `weights/<model>/` | `best.pt`, `last.pt`, `history.csv` |
+| `results/` | predictions per model, `summary.csv`, `metrics.csv` |
+| `timer/<model>/` | training and test times |
+| `figures/compare/` | figures comparing all models, pairwise tests |
+| `figures/<model>/` | curves, confusion matrix, per-species and per-order accuracy, calibration, errors |
 
 ## Adding a new model
 
 1. Create `models/<name>.py`.
-2. Register a builder:
+2. Define an `nn.Module` and register a builder:
 
 ```python
-import torch.nn as nn
-from torchvision import models as tvm
 from registry import register
-
-
-class MyNet(nn.Module):
-    # optional: per-model defaults (override with command-line flags)
-    hparams = dict(lr=1e-3, finetune_lr=1e-4, weight_decay=5e-4)
-
-    def __init__(self, num_classes, pretrained=True):
-        super().__init__()
-        ...
-
-    # optional: enables the frozen-backbone warm-up stage in train.py
-    def set_backbone_trainable(self, flag: bool):
-        ...
-
-    def forward(self, x):
-        ...
-
 
 @register("mynet")
 def build_mynet(num_classes, pretrained=True, **_):
     return MyNet(num_classes, pretrained)
 ```
 
-3. Run `python train.py --models mynet ...`. Nothing else changes: `models/__init__.py` imports the file automatically, and `test.py`, `metrics.py` and `visualization.py` pick the model up by name.
+3. Run `python train.py --models mynet ...`.
 
-`test.py` builds models with `pretrained=False` before loading the saved weights, so the builder must accept a `pretrained` argument.
-
-## B-CNN (benchmark)
-
-Symmetric bilinear CNN: an ImageNet-pretrained VGG16 gives conv features (up to relu5_3, before the last pooling); their outer product, averaged over spatial positions, gives a 512x512 descriptor, followed by signed square root, L2 normalisation and a linear classifier. The bilinear step runs in float32 even under mixed precision.
-
-Default hyperparameters (in `models/bcnn.py`): head lr 1.0 during warm-up, fine-tune lr 1e-3, weight decay 1e-5.
-
-> **Why such a large learning rate?** The L2-normalised descriptor has 262,144 dimensions, so each entry is tiny and the linear layer barely updates at normal learning rates. With lr 1e-3 our first run collapsed to predicting one species (5.9% top-1, loss stuck near ln 50). A head learning rate near 1 (as in the original B-CNN training) fixes it.
-
-## Results
-
-Top-50 species split, 224 px input, batch size 16, 20 epochs (5 warm-up), single run, checkpoint from epoch 15, evaluated on the held-out test set (2,063 images):
-
-| Model | Top-1 | Top-5 | Macro-F1 | Params | Train time | Inference / img |
-|---|---|---|---|---|---|---|
-| B-CNN (VGG16) | 96.3% | 99.6% | 96.0% | 27.8M | 47.9 min | 7.8 ms |
-
-Caveats: one seed; the top-50 subset is easier than the full 594-class task; near-duplicate leakage between train and test has not been checked yet, so the numbers may be optimistic. Hardware: NVIDIA RTX 3050 laptop GPU (4 GB).
+Optional class attributes and methods: `hparams` (learning rates and weight decay), `set_backbone_trainable(flag)` (frozen-backbone warm-up), and `uses_handcrafted = True`. A model with `uses_handcrafted` must accept `handcrafted_dim` in its builder and take `forward(x, handcrafted)`.
 
 ## Roadmap
 
-- [x] Data pipeline, modular framework, B-CNN benchmark
-- [ ] Automatic recording of training and inference time, parameters and FLOPs
-- [ ] More models: ResNet-50, EfficientNet, ViT or Swin, benchmarked under the same protocol and seeds
-- [ ] Near-duplicate leakage check; rotation and colour-jitter augmentation
-- [ ] Top-100 and all-species experiments
+- [x] Data pipeline and modular framework
+- [x] Four backbones and their fusion variants, benchmarked on top-100
+- [ ] Repeat with several seeds
+- [ ] Ablation of the handcrafted feature blocks
+- [ ] FLOPs and end-to-end inference time
+- [ ] Rotation and colour-jitter augmentation; all-species experiments
 - [ ] Interpretability (Grad-CAM, top-activating channels)
-- [ ] Diffusion-based invariance training and counterfactual generation
+- [ ] Diffusion-based invariance training and counterfactuals
 - [ ] Demo web app
 
 ## Team
