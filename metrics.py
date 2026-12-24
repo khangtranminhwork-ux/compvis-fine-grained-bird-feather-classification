@@ -48,3 +48,7 @@ print(out.round(4).to_string(index=False))
 
 # python metrics.py --out outputs_top100 --models bcnn
 # python metrics.py --out outputs_top100 --models bcnn_fusion
+# python metrics.py --out outputs_top100 --models resnet50
+# python metrics.py --out outputs_top100 --models resnet50_fusion
+# python metrics.py --out outputs_top100 --models efficientnet_b0 efficientnet_b0_fusion
+

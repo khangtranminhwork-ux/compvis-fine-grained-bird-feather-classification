@@ -296,5 +296,6 @@ if __name__ == "__main__":
 
 # python train.py --models bcnn --train-csv data/train_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
 # python train.py --models bcnn_fusion --train-csv data/train_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
-
-
+# python train.py --models resnet50 --train-csv data/train_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
+# python train.py --models resnet50_fusion --train-csv data/train_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
+# python train.py --models efficientnet_b0 efficientnet_b0_fusion --train-csv data/train_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16 --epochs 20 --warmup-epochs 5
