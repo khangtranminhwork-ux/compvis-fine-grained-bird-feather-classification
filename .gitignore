@@ -7,7 +7,18 @@
 # Ignore weight directories / large output folders
 outputs_top50/weights/
 outputs_top50/
+outputs_top100/
+# Large data/feature files
+*.npy
 
+
+
+
+# Ignore PyCharm settings
+.idea/
+
+# Optionally ignore everything inside outputs except figures if needed, or simply all .npy in features:
+outputs_top100/**/*.npy
 # Ignore Python cache & environments
 __pycache__/
 *.pyc
@@ -17,3 +28,6 @@ venv/
 # If you have a local image dataset folder, ignore it too:
 # dataset/
 # data/
+
+*.npy
+.idea/
