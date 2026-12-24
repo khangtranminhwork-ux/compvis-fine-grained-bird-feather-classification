@@ -164,3 +164,4 @@ if __name__ == "__main__":
 # python test.py --models resnet50 --test-csv data/test_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16
 # python test.py --models resnet50_fusion --test-csv data/test_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16
 # python test.py --models efficientnet_b0 efficientnet_b0_fusion --test-csv data/test_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16
+# python test.py --models swin_t swin_t_fusion --test-csv data/test_top_100_species.csv --image-root images --out outputs_top100 --img-size 224 --batch-size 16
