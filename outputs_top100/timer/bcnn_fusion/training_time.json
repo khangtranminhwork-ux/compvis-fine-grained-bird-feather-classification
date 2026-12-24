@@ -1,0 +1,8 @@
+{
+  "model": "bcnn_fusion",
+  "output_dir": "outputs_top100",
+  "total_seconds": 3143.11,
+  "formatted_time": "0h 52m 23s",
+  "epochs": 20,
+  "seconds_per_epoch": 157.16
+}

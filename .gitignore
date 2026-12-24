@@ -1,33 +1,27 @@
-# Ignore model weight files
-*.pt
-*.pth
-*.h5
-*.onnx
-
-# Ignore weight directories / large output folders
-outputs_top50/weights/
-outputs_top50/
-outputs_top100/
-# Large data/feature files
-*.npy
-
-
-
-
-# Ignore PyCharm settings
-.idea/
-
-# Optionally ignore everything inside outputs except figures if needed, or simply all .npy in features:
-outputs_top100/**/*.npy
-# Ignore Python cache & environments
+# Python cache & virtual environments
 __pycache__/
 *.pyc
 venv/
 .env/
 
-# If you have a local image dataset folder, ignore it too:
+# IDE settings
+.idea/
+.vscode/
+
+# Ignore model checkpoints & serialized weights
+*.pt
+*.pth
+*.h5
+*.onnx
+outputs_top50/weights/
+outputs_top100/weights/
+
+# Ignore large feature arrays & raw binary datasets
+*.npy
+
+# Ignore legacy/full runs if you do not want top-50
+outputs_top50/
+
+# If you have local image dataset folders, keep them ignored:
 # dataset/
 # data/
-
-*.npy
-.idea/

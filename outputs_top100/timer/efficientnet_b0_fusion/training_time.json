@@ -1,0 +1,8 @@
+{
+  "model": "efficientnet_b0_fusion",
+  "output_dir": "outputs_top100",
+  "total_seconds": 1441.09,
+  "formatted_time": "0h 24m 1s",
+  "epochs": 20,
+  "seconds_per_epoch": 72.05
+}

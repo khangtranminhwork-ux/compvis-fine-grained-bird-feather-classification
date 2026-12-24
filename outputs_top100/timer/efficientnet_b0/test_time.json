@@ -1,0 +1,8 @@
+{
+  "model": "efficientnet_b0",
+  "output_dir": "outputs_top100",
+  "total_seconds": 21.205,
+  "num_images": 2988,
+  "ms_per_image": 7.1,
+  "fps": 140.91
+}

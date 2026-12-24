@@ -1,0 +1,26 @@
+{
+  "image_size": 224,
+  "normalization": "L2 per block, then weighted concatenation",
+  "descriptor": {
+    "color": {
+      "start": 0,
+      "stop": 32,
+      "weight": 0.19999999999999998
+    },
+    "texture": {
+      "start": 32,
+      "stop": 60,
+      "weight": 0.26666666666666666
+    },
+    "shape": {
+      "start": 60,
+      "stop": 26363,
+      "weight": 0.26666666666666666
+    },
+    "spatial": {
+      "start": 26363,
+      "stop": 27245,
+      "weight": 0.26666666666666666
+    }
+  }
+}

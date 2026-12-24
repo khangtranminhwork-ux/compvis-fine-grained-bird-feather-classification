@@ -1,0 +1,8 @@
+{
+  "model": "swin_t",
+  "output_dir": "outputs_top100",
+  "total_seconds": 32.187,
+  "num_images": 2988,
+  "ms_per_image": 10.77,
+  "fps": 92.83
+}

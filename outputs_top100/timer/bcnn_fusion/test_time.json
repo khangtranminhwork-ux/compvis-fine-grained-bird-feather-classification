@@ -1,0 +1,8 @@
+{
+  "model": "bcnn_fusion",
+  "output_dir": "outputs_top100",
+  "total_seconds": 33.269,
+  "num_images": 2988,
+  "ms_per_image": 11.13,
+  "fps": 89.81
+}
