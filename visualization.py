@@ -59,9 +59,9 @@ def get_args():
 def set_style(scale):
     s = lambda v: v * scale
     plt.rcParams.update({
-        "font.size": s(16), "axes.titlesize": s(20), "axes.titleweight": "bold",
-        "axes.labelsize": s(17), "xtick.labelsize": s(15), "ytick.labelsize": s(15),
-        "legend.fontsize": s(14), "figure.titlesize": s(22), "figure.titleweight": "bold",
+        "font.size": s(20), "axes.titlesize": s(24), "axes.titleweight": "bold",
+        "axes.labelsize": s(18), "xtick.labelsize": s(18), "ytick.labelsize": s(18),
+        "legend.fontsize": s(18), "figure.titlesize": s(24), "figure.titleweight": "bold",
         "axes.spines.top": False, "axes.spines.right": False,
     })
 
@@ -279,20 +279,31 @@ def cmp_significance(preds, table):
         diff[i, j] = (table.loc[a, "top1"] - table.loc[b, "top1"]) * 100
         diff[j, i] = -diff[i, j]
         pm[i, j] = pm[j, i] = q
-    fig, ax = plt.subplots(figsize=(3 + 1.55 * n, 2 + 1.1 * n))
+
+    # 1. Slightly larger figure size to give cells breathing room
+    fig, ax = plt.subplots(figsize=(3 + 1.65 * n, 2 + 1.25 * n))
     lim = np.nanmax(np.abs(diff)) or 1
     im = ax.imshow(diff, cmap="RdBu", vmin=-lim, vmax=lim)
+
     for i in range(n):
         for j in range(n):
             if i != j:
                 sig = pm[i, j] < .05
-                ax.text(j, i, f"{diff[i, j]:+.2f}{' *' if sig else ''}", ha="center", va="center",
-                        fontsize=fs(15), fontweight="bold" if sig else "normal",
+                # 2. Use a fixed fontsize (11 or 12) so it fits inside the square
+                text = f"{diff[i, j]:+.2f}\n*" if sig else f"{diff[i, j]:+.2f}"
+                ax.text(j, i, text, ha="center", va="center",
+                        fontsize=fs(13.5), fontweight="bold" if sig else "normal",
                         color="white" if abs(diff[i, j]) > .65 * lim else "black")
-    ax.set_xticks(range(n), order, rotation=40, ha="right")
-    ax.set_yticks(range(n), order)
-    ax.set_title("Top-1 difference, row − column (points)\n* = significant (McNemar, Holm p < 0.05)")
-    fig.colorbar(im, ax=ax, fraction=.046, label="points")
+
+    # 3. Explicit tick font sizes so labels don't crowd
+    ax.set_xticks(range(n), order, rotation=40, ha="right", fontsize=17)
+    ax.set_yticks(range(n), order, fontsize=17)
+    ax.set_title("Top-1 difference, row − column (points)\n* = significant (McNemar, Holm p < 0.05)", fontsize=20)
+
+    cbar = fig.colorbar(im, ax=ax, fraction=.046, pad=0.04)
+    cbar.set_label("points", fontsize=14)
+    cbar.ax.tick_params(labelsize=12)
+
     fig.tight_layout()
     save(fig, fig_path("compare", "03_pairwise_significance"))
 
