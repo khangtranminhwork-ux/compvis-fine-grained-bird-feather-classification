@@ -4,7 +4,7 @@ Course project (COMP3040 Computer Vision, VinUniversity). Given an image of a si
 
 The code is a small modular framework: models, training, testing and plotting are separate stages that communicate through files, so a stage can be re-run on its own and a new model can be added with one file.
 
-**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split.
+**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split, with an interpretability analysis (Grad-CAM, top-activating channels) and a padding ablation. See the [interpretability report](CompVis_interpretability_report.pdf).
 
 ## Results
 
@@ -32,6 +32,40 @@ Top-100 species, 224 px, batch size 16, 20 epochs (5 warm-up), seed 42, best val
 Caveats: one seed; no per-model hyperparameter tuning; fusion inference times exclude handcrafted feature extraction. No byte-identical or near-identical train/test images were found, but some train and test images appear to come from the same specimen sheet. The provided split is not grouped by specimen, so accuracy on unseen specimens may be considerably lower.
 
 A single B-CNN run on the top-50 split was used beforehand as a pilot to check that the pipeline runs end to end. It is not part of the benchmark.
+
+## Interpretability
+
+Inference only, on the trained weights:
+
+```bash
+python interpret.py --models resnet50 bcnn efficientnet_b0 swin_t
+```
+
+Results are in `outputs_top100/explain/`. In the deletion test, the hottest 20% of each Grad-CAM map is hidden in 200 test images and the drop in predicted-class probability is compared with hiding the same shape elsewhere.
+
+| Model | Hot region hidden | Shifted region hidden |
+|---|---|---|
+| ResNet-50 | 0.457 | 0.127 |
+| Swin-T | 0.214 | 0.074 |
+| B-CNN | 0.589 | 0.335 |
+| EfficientNet-B0 | 0.930 | 0.912 |
+
+- ResNet-50's heatmaps pass the test most clearly. The test cannot validate EfficientNet-B0's.
+- Species scores are spread over many channels, and the leading channels are mostly not specific to one species.
+- Several leading ResNet-50 channels respond mainly around the feather. Background cues and feather outline have not been separated.
+
+## Padding ablation
+
+`--padding` keeps the aspect ratio and pads with white instead of stretching to a square. Top-1 fell by 0.9 to 2.3 points across all eight models (exact McNemar, Holm-corrected p <= 0.01), so stretching remains the main setting. Use the flag for training, testing and `interpret.py` alike, with a separate `--out`:
+
+```bash
+python train.py --models $MODELS --train-csv data/train_top_100_species.csv \
+  --out outputs_top100_pad --img-size 224 --epochs 20 --warmup-epochs 5 --padding
+python test.py --models $MODELS --test-csv data/test_top_100_species.csv \
+  --out outputs_top100_pad --img-size 224 --padding
+python interpret.py --out outputs_top100_pad --padding
+python compare_padding.py
+```
 
 ## Models
 
@@ -75,6 +109,8 @@ Each block is L2-normalised and weighted, then the blocks are concatenated. Fusi
 ├── test.py                predictions, top-1/top-5, inference time
 ├── metrics.py             macro-F1, precision, recall
 ├── visualization.py       per-model and comparison figures
+├── interpret.py           Grad-CAM, top-activating channels, deletion test
+├── compare_padding.py     McNemar tests for padding and fusion
 ├── check_duplicates.py    train/test duplicate check (top-100 split)
 └── outputs_<split>/       one folder per experiment
 
@@ -130,6 +166,7 @@ The commands use bash syntax. In PowerShell, write the model names directly afte
 | `timer/<model>/` | training and test times |
 | `figures/compare/` | figures comparing all models, pairwise tests |
 | `figures/<model>/` | curves, confusion matrix, per-species and per-order accuracy, calibration, errors |
+| `explain/` | Grad-CAM cases, channel galleries, deletion test |
 
 ## Adding a new model
 
@@ -157,7 +194,8 @@ Optional class attributes and methods: `hparams` (learning rates and weight deca
 - [ ] Ablation of the handcrafted feature blocks
 - [ ] FLOPs and end-to-end inference time
 - [ ] Rotation and colour-jitter augmentation; all-species experiments
-- [ ] Interpretability (Grad-CAM, top-activating channels)
+- [x] Interpretability (Grad-CAM, top-activating channels)
+- [x] Padding ablation
 - [ ] Diffusion-based invariance training and counterfactuals
 - [ ] Demo web app
 

@@ -30,7 +30,7 @@ def _make_test_feature_dataset(df, cmap, args):
     extract_dataset(ext_args, image_paths=[Path(args.image_root) / p for p in df["path"].drop_duplicates()])
     meta = pd.read_csv(os.path.join(feat_dir, "metadata.csv"))
     feat_rows = {normalize_relative_path(p): r for r, p in enumerate(meta["path"])}
-    return FeatureAugmentedFeatherDataset(df, args.image_root, cmap, get_transforms(args.img_size, False),
+    return FeatureAugmentedFeatherDataset(df, args.image_root, cmap, get_transforms(args.img_size, False, args.padding),
                                          os.path.join(feat_dir, "features.npy"), feat_rows)
 
 
@@ -46,6 +46,8 @@ def get_args():
     p.add_argument("--img-size", type=int, default=448)
     p.add_argument("--batch-size", type=int, default=16)
     p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--padding", action="store_true",
+                   help="keep aspect ratio and pad with white instead of stretching")
     return p.parse_args()
 
 
@@ -72,7 +74,7 @@ def main():
     cmap = load_class_map(os.path.join(args.out, "classes.json"))
     idx2c = {i: c for c, i in cmap.items()}
     df = read_csv(args.test_csv, args.image_root, args.file_col, args.label_col)
-    ds = FeatherDataset(df, args.image_root, cmap, get_transforms(args.img_size, False))
+    ds = FeatherDataset(df, args.image_root, cmap, get_transforms(args.img_size, False, args.padding))
     loader = DataLoader(ds, args.batch_size, num_workers=args.workers)
     res_dir = os.path.join(args.out, "results")
     os.makedirs(res_dir, exist_ok=True)

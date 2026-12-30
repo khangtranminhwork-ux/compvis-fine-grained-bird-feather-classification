@@ -49,6 +49,8 @@ def get_args():
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--force-extract", action="store_true",
                    help="re-extract handcrafted features even if cached files exist")
+    p.add_argument("--padding", action="store_true",
+                   help="keep aspect ratio and pad with white instead of stretching")
     return p.parse_args()
 
 
@@ -108,11 +110,11 @@ def _make_feature_augmented_datasets(df, train_df, val_df, class_to_idx, args):
     del feature_matrix
 
     train_dataset = FeatureAugmentedFeatherDataset(
-        train_df, args.image_root, class_to_idx, get_transforms(args.img_size, True),
+        train_df, args.image_root, class_to_idx, get_transforms(args.img_size, True, args.padding),
         feature_path, feature_rows,
     )
     val_dataset = FeatureAugmentedFeatherDataset(
-        val_df, args.image_root, class_to_idx, get_transforms(args.img_size, False),
+        val_df, args.image_root, class_to_idx, get_transforms(args.img_size, False, args.padding),
         feature_path, feature_rows,
     )
     return train_dataset, val_dataset, handcrafted_dim, feature_dir
@@ -249,8 +251,8 @@ def main():
     save_class_map(cmap, os.path.join(args.out, "classes.json"))
     tr_df, va_df = train_test_split(df, test_size=args.val_frac, random_state=args.seed,
                                     stratify=df["label"] if df["label"].value_counts().min() > 1 else None)
-    tr_ds = FeatherDataset(tr_df, args.image_root, cmap, get_transforms(args.img_size, True))
-    va_ds = FeatherDataset(va_df, args.image_root, cmap, get_transforms(args.img_size, False))
+    tr_ds = FeatherDataset(tr_df, args.image_root, cmap, get_transforms(args.img_size, True, args.padding))
+    va_ds = FeatherDataset(va_df, args.image_root, cmap, get_transforms(args.img_size, False, args.padding))
     print(f"{len(cmap)} classes | train {len(tr_ds)} | val {len(va_ds)} | models {names}")
 
     model_needs_handcrafted = {}

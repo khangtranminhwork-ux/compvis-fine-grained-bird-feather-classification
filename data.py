@@ -7,21 +7,28 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 from torchvision import transforms as T
+from PIL import ImageOps
 
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
 
 
-def get_transforms(img_size, train):
-    if train:
-        return T.Compose([
-            T.Resize((img_size + img_size // 8, img_size + img_size // 8)),
-            T.RandomCrop(img_size),
-            T.RandomHorizontalFlip(),
-            T.ToTensor(), T.Normalize(MEAN, STD)])
-    return T.Compose([
-        T.Resize((img_size, img_size)),
-        T.ToTensor(), T.Normalize(MEAN, STD)])
+class Letterbox:
+    def __init__(self, size, fill="white"):
+        self.size = (size, size)
+        self.fill = fill
 
+    def __call__(self, img):
+        return ImageOps.pad(img, self.size, color=self.fill, centering=(0.5, 0.5))
+
+def get_transforms(img_size, train, padding=False):
+    def resize(size):
+        return Letterbox(size) if padding else T.Resize((size, size))
+
+    if train:
+        ops = [resize(img_size + img_size // 8), T.RandomCrop(img_size), T.RandomHorizontalFlip()]
+    else:
+        ops = [resize(img_size)]
+    return T.Compose(ops + [T.ToTensor(), T.Normalize(MEAN, STD)])
 
 _INDEX_CACHE = {}
 
