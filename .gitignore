@@ -14,6 +14,7 @@ venv/
 *.h5
 *.onnx
 outputs_top50/weights/
+robustness_masks_u2net/
 
 # Ignore large feature arrays & raw binary datasets
 *.npy

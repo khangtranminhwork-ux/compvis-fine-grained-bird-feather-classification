@@ -4,7 +4,7 @@ Course project (COMP3040 Computer Vision, VinUniversity). Given an image of a si
 
 The code is a small modular framework: models, training, testing and plotting are separate stages that communicate through files, so a stage can be re-run on its own and a new model can be added with one file.
 
-**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split, with an interpretability analysis (Grad-CAM, top-activating channels) and a padding ablation. See the [interpretability report](CompVis_interpretability_report.pdf).
+**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split, with an interpretability analysis (Grad-CAM, top-activating channels), a padding ablation and a robustness test. See the [interpretability report](CompVis_interpretability_report.pdf).
 
 ## Results
 
@@ -53,6 +53,35 @@ Results are in `outputs_top100/explain/`. In the deletion test, the hottest 20% 
 - ResNet-50's heatmaps pass the test most clearly. The test cannot validate EfficientNet-B0's.
 - Species scores are spread over many channels, and the leading channels are mostly not specific to one species.
 - Several leading ResNet-50 channels respond mainly around the feather. Background cues and feather outline have not been separated.
+
+## Robustness
+
+Each test image is changed in one way at a time (lighting, colour, orientation or background), and we count how often the model's prediction differs from its prediction on the unchanged image. Values are percentages, **stretched / padded**, averaged over the changes in each group. Lower is more robust.
+
+| Model | Lighting | Colour | Orientation | Background |
+|---|---|---|---|---|
+| ResNet-50 | 13.2 / 13.7 | 24.9 / 33.0 | 35.2 / 26.8 | 48.3 / 47.8 |
+| ResNet-50 fusion | 12.0 / 14.9 | 21.9 / 27.9 | 33.7 / 29.8 | 44.6 / 45.2 |
+| B-CNN | 16.3 / 19.1 | 17.4 / 24.7 | 38.2 / 30.9 | 46.0 / 45.8 |
+| B-CNN fusion | 14.9 / 18.2 | 17.4 / 22.8 | 37.1 / 31.5 | 42.6 / 44.4 |
+| EfficientNet-B0 | 15.2 / 14.7 | 17.8 / 29.9 | 56.4 / 23.6 | 66.7 / 42.6 |
+| EfficientNet-B0 fusion | 14.6 / 13.9 | 17.0 / 27.0 | 55.3 / 25.6 | 57.4 / 42.2 |
+| Swin-T | 6.8 / 8.2 | 18.8 / 26.6 | 22.8 / 18.1 | 41.7 / 45.4 |
+| Swin-T fusion | 6.7 / 8.9 | 18.9 / 24.1 | 25.9 / 23.5 | 41.3 / 43.1 |
+
+- Greyscale changes over half of the predictions on average, while a horizontal flip changes under 5%.
+- Stretched models are much more sensitive to rotations of 15 and 30 degrees than padded ones.
+- Fusion has no consistent effect.
+- Background figures cover the 2,632 of 2,988 images with a usable mask, and include the effect of mask errors.
+- Group averages depend on the chosen strength of each change, so compare models within a column.
+
+```bash
+python robustness.py --preview    # example images of every change
+python robustness.py              # stretched models
+python robustness.py --out outputs_top100_pad --padding
+```
+
+Results are in `<out>/robustness/summary.csv`. Finished conditions are reused, so delete `<out>/robustness/predictions/` after retraining or changing a condition. The first run downloads the U2-Net weights and saves masks to `<out>/robustness_masks_u2net/`.
 
 ## Padding ablation
 
@@ -110,6 +139,7 @@ Each block is L2-normalised and weighted, then the blocks are concatenated. Fusi
 ├── metrics.py             macro-F1, precision, recall
 ├── visualization.py       per-model and comparison figures
 ├── interpret.py           Grad-CAM, top-activating channels, deletion test
+├── robustness.py          prediction changes under controlled image changes
 ├── compare_padding.py     McNemar tests for padding and fusion
 ├── check_duplicates.py    train/test duplicate check (top-100 split)
 └── outputs_<split>/       one folder per experiment
@@ -167,6 +197,7 @@ The commands use bash syntax. In PowerShell, write the model names directly afte
 | `figures/compare/` | figures comparing all models, pairwise tests |
 | `figures/<model>/` | curves, confusion matrix, per-species and per-order accuracy, calibration, errors |
 | `explain/` | Grad-CAM cases, channel galleries, deletion test |
+| `robustness/` | predictions per condition, `summary.csv`, `preview.png` |
 
 ## Adding a new model
 
@@ -196,6 +227,7 @@ Optional class attributes and methods: `hparams` (learning rates and weight deca
 - [ ] Rotation and colour-jitter augmentation; all-species experiments
 - [x] Interpretability (Grad-CAM, top-activating channels)
 - [x] Padding ablation
+- [x] Robustness to lighting, colour, orientation and background changes
 - [ ] Diffusion-based invariance training and counterfactuals
 - [ ] Demo web app
 
