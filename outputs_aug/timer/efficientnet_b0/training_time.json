@@ -1,0 +1,8 @@
+{
+  "model": "efficientnet_b0",
+  "output_dir": "outputs_aug",
+  "total_seconds": 2251.65,
+  "formatted_time": "0h 37m 31s",
+  "epochs": 20,
+  "seconds_per_epoch": 112.58
+}

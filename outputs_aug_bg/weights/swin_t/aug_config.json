@@ -1,0 +1,15 @@
+{
+  "augment": [
+    "rotate",
+    "brightness",
+    "contrast",
+    "saturation",
+    "hue"
+  ],
+  "rotate_deg": 30,
+  "jitter": 0.25,
+  "hue": 0.03,
+  "noise_prob": 0.3,
+  "bg_dir": "generated/backgrounds",
+  "bg_prob": 0.5
+}

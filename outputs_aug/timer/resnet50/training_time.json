@@ -1,0 +1,8 @@
+{
+  "model": "resnet50",
+  "output_dir": "outputs_aug",
+  "total_seconds": 2327.18,
+  "formatted_time": "0h 38m 47s",
+  "epochs": 20,
+  "seconds_per_epoch": 116.36
+}

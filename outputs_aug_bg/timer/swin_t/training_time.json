@@ -1,0 +1,8 @@
+{
+  "model": "swin_t",
+  "output_dir": "outputs_aug_bg",
+  "total_seconds": 2976.0,
+  "formatted_time": "0h 49m 35s",
+  "epochs": 20,
+  "seconds_per_epoch": 148.8
+}

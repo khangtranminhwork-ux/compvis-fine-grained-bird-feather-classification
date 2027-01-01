@@ -1,0 +1,8 @@
+{
+  "model": "bcnn",
+  "output_dir": "outputs_aug",
+  "total_seconds": 3380.24,
+  "formatted_time": "0h 56m 20s",
+  "epochs": 20,
+  "seconds_per_epoch": 169.01
+}

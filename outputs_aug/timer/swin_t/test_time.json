@@ -1,0 +1,8 @@
+{
+  "model": "swin_t",
+  "output_dir": "outputs_aug",
+  "total_seconds": 30.502,
+  "num_images": 2988,
+  "ms_per_image": 10.21,
+  "fps": 97.96
+}
