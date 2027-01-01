@@ -4,7 +4,7 @@ Course project (COMP3040 Computer Vision, VinUniversity). Given an image of a si
 
 The code is a small modular framework: models, training, testing and plotting are separate stages that communicate through files, so a stage can be re-run on its own and a new model can be added with one file.
 
-**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split, with an interpretability analysis (Grad-CAM, top-activating channels), a padding ablation and a robustness test. ResNet-50 and EfficientNet-B0 have also been trained with augmentation and generated backgrounds. See the [interpretability report](CompVis_interpretability_report.pdf) and the [augmentation report](docs/augmentation_report.md).
+**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split, with an interpretability analysis (Grad-CAM, top-activating channels), a padding ablation and a robustness test. The four backbones without handcrafted features have also been trained with augmentation and generated backgrounds. See the [interpretability report](CompVis_interpretability_report.pdf) and the [augmentation report](docs/augmentation_report.md).
 
 ## Results
 
@@ -85,7 +85,7 @@ Results are in `<out>/robustness/summary.csv`. Finished conditions are reused, s
 
 ## Augmentation and generated backgrounds
 
-Three setups are compared: **baseline** (crop and flip), **aug** (plus rotation and colour jitter) and **aug + bg** (plus Stable Diffusion backgrounds behind the feather). TBD marks runs not yet done.
+Three setups are compared: **baseline** (crop and flip), **aug** (plus rotation and colour jitter) and **aug + bg** (plus Stable Diffusion backgrounds behind the feather).
 
 <!-- BEGIN:clean -->
 | Model | Training | Top-1 (%) | Macro-F1 (%) | ECE (%) | Train (min) | Mean top-1 over all changes (%) |
@@ -97,11 +97,11 @@ Three setups are compared: **baseline** (crop and flip), **aug** (plus rotation 
 | efficientnet_b0 | aug | 93.81 | 93.22 | 3.35 | 37.5 | 74.7 |
 | efficientnet_b0 | aug + bg | 90.39 | 89.60 | 4.31 | 43.8 | 73.7 |
 | bcnn | baseline | 95.15 | 94.92 | 13.72 | 52.2 | 61.3 |
-| bcnn | aug | TBD | TBD | TBD | TBD | TBD |
-| bcnn | aug + bg | TBD | TBD | TBD | TBD | TBD |
+| bcnn | aug | 89.66 | 87.95 | 15.52 | 56.3 | 65.7 |
+| bcnn | aug + bg | 84.00 | 80.97 | 16.46 | 59.0 | 62.8 |
 | swin_t | baseline | 96.99 | 96.80 | 0.83 | 42.2 | 76.7 |
-| swin_t | aug | TBD | TBD | TBD | TBD | TBD |
-| swin_t | aug + bg | TBD | TBD | TBD | TBD | TBD |
+| swin_t | aug | 94.88 | 94.41 | 1.43 | 46.6 | 79.8 |
+| swin_t | aug + bg | 92.94 | 92.32 | 1.26 | 49.6 | 81.0 |
 <!-- END:clean -->
 
 Predictions changed (%), lower is better:
@@ -116,16 +116,18 @@ Predictions changed (%), lower is better:
 | efficientnet_b0 | aug | 33.8 | 4.2 | 16.0 | 13.4 | 22.1 | 68.9 |
 | efficientnet_b0 | aug + bg | 18.8 | 5.5 | 15.8 | 16.6 | 24.6 | 72.2 |
 | bcnn | baseline | 46.0 | 16.3 | 17.4 | 38.2 | 33.6 | 87.2 |
-| bcnn | aug | TBD | TBD | TBD | TBD | TBD | TBD |
-| bcnn | aug + bg | TBD | TBD | TBD | TBD | TBD | TBD |
+| bcnn | aug | 41.6 | 6.6 | 19.0 | 18.4 | 37.1 | 88.2 |
+| bcnn | aug + bg | 20.3 | 9.5 | 22.3 | 23.2 | 42.3 | 90.8 |
 | swin_t | baseline | 41.7 | 6.8 | 18.8 | 22.8 | 25.7 | 24.1 |
-| swin_t | aug | TBD | TBD | TBD | TBD | TBD | TBD |
-| swin_t | aug + bg | TBD | TBD | TBD | TBD | TBD | TBD |
+| swin_t | aug | 37.4 | 4.0 | 19.0 | 10.2 | 26.8 | 29.5 |
+| swin_t | aug + bg | 14.6 | 4.9 | 19.1 | 12.0 | 30.3 | 31.0 |
 <!-- END:changed -->
 
-- Augmentation lowers clean top-1 by 1.5 to 2 points, and adding backgrounds lowers it by 4 to 5.5 points.
-- Generated backgrounds cut background-driven prediction changes sharply, but give little or no gain elsewhere.
-- Noise remains a major weakness. No noise type was used in training.
+- Augmentation costs clean top-1: 1.5 to 5.5 points with rotation and colour jitter, and 4 to 11 points with backgrounds added. B-CNN loses the most.
+- Orientation and lighting robustness improve in all four models.
+- Generated backgrounds cut background-driven prediction changes by 44 to 69% compared with aug alone in all four models, but slightly worsen lighting, orientation and quality results.
+- No noise type was used in training, and augmentation does not solve noise. Swin-T is far more noise-tolerant than the others.
+- Swin-T with backgrounds has the highest mean top-1 over all changes (81.0%). The ResNet-50 baseline remains the most accurate on clean images (97.86%).
 
 ```bash
 python generate.py backgrounds --n 300
@@ -138,7 +140,7 @@ python compare_runs.py --runs outputs_top100 outputs_top100_pad outputs_aug outp
 python report_tables.py
 ```
 
-Omit `--bg-dir` and use `--out outputs_aug` for the aug setup. `--augment` also accepts `gaussian saltpepper blur jpeg downscale`. Augmentation does not support `_fusion` models. Steps for adding models are in the [augmentation report](docs/augmentation_report.md#adding-b-cnn-and-swin-t-powershell).
+Omit `--bg-dir` and use `--out outputs_aug` for the aug setup. `--augment` also accepts `gaussian saltpepper blur jpeg downscale`. Augmentation does not support `_fusion` models. Interpretation, limits and next steps are in the [augmentation report](docs/augmentation_report.md).
 
 ## Padding ablation
 
@@ -288,9 +290,9 @@ Optional class attributes and methods: `hparams` (learning rates and weight deca
 - [ ] Repeat with several seeds
 - [ ] Ablation of the handcrafted feature blocks
 - [ ] FLOPs and end-to-end inference time
-- [x] Rotation and colour-jitter augmentation (ResNet-50, EfficientNet-B0)
-- [x] Generated-background augmentation (ResNet-50, EfficientNet-B0)
-- [ ] Augmented B-CNN and Swin-T
+- [x] Rotation and colour-jitter augmentation (four backbones)
+- [x] Generated-background augmentation (four backbones)
+- [ ] Interpretability of the augmented models
 - [ ] All-species experiments
 - [x] Interpretability (Grad-CAM, top-activating channels)
 - [x] Padding ablation
