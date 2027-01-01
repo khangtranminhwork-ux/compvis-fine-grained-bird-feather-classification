@@ -25,3 +25,6 @@ outputs_top50/
 # If you have local image dataset folders, keep them ignored:
 # dataset/
 # data/
+
+# generated backgrounds and masks
+generated/

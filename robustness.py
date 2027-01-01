@@ -25,7 +25,8 @@ import torch
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
 from torch.utils.data import DataLoader, Dataset
 
-from data import get_transforms, load_class_map, read_csv
+import corruptions
+from data import Letterbox, get_transforms, load_class_map, read_csv
 from feature_extractor import BirdFeatherFeatureExtractor
 import models  # noqa: F401
 from registry import build_model, resolve_names
@@ -158,6 +159,31 @@ CONDITIONS = {  # name: (group, function)
 }
 
 
+def noisy(fn, level):
+    def f(img):
+        # seeded by the image content, so every run and every model sees the same noise
+        seed = int(hashlib.md5(img.tobytes()).hexdigest()[:8], 16)
+        return fn(img, level, np.random.default_rng(seed))
+    return f
+
+
+EXTRA_CONDITIONS = {  # only run with --extra or when named in --conditions
+    "gaussian_0.04": ("noise", noisy(corruptions.gaussian_noise, 0.04)),
+    "gaussian_0.08": ("noise", noisy(corruptions.gaussian_noise, 0.08)),
+    "saltpepper_0.01": ("noise", noisy(corruptions.salt_pepper, 0.01)),
+    "saltpepper_0.03": ("noise", noisy(corruptions.salt_pepper, 0.03)),
+    "blur_1": ("quality", noisy(corruptions.blur, 1.0)),
+    "jpeg_30": ("quality", noisy(corruptions.jpeg, 30)),
+    "downscale_0.5": ("quality", noisy(corruptions.downscale, 0.5)),
+}
+BASE_NAMES = list(CONDITIONS)
+CONDITIONS.update(EXTRA_CONDITIONS)
+
+
+def at_input_size(img, size, padding):
+    return Letterbox(size)(img) if padding else img.resize((size, size), Image.BILINEAR)
+
+
 class ChangedDataset(Dataset):
     """Applies one condition to the original image, then the usual preprocessing."""
 
@@ -165,6 +191,7 @@ class ChangedDataset(Dataset):
         self.paths = [os.path.join(root, p) for p in df["path"]]
         self.condition, self.handcrafted, self.img_size = condition, handcrafted, img_size
         self.tf = get_transforms(img_size, False, padding)
+        self.tf_padding = padding
         self._extractor = None
         self.mask_dir = MASK_DIR
 
@@ -178,6 +205,9 @@ class ChangedDataset(Dataset):
         with Image.open(self.paths[i]) as opened:
             raw = opened.convert("RGB")
             upright = ImageOps.exif_transpose(opened).convert("RGB")
+        if self.condition in EXTRA_CONDITIONS:  # corrupt at input size, not at photo size
+            raw = at_input_size(raw, self.img_size, self.tf_padding)
+            upright = at_input_size(upright, self.img_size, self.tf_padding)
         changed = change(raw)
         hand = torch.zeros(0)
         if self.handcrafted:  # recomputed from the CHANGED image, as test.py would
@@ -203,6 +233,8 @@ def get_args():
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--padding", action="store_true", help="use for models trained with --padding")
     p.add_argument("--conditions", nargs="+", choices=list(CONDITIONS), help="default: all")
+    p.add_argument("--extra", action="store_true",
+                   help="also run noise/quality conditions; writes summary_extra.csv")
     p.add_argument("--limit", type=int, help="random subset of this many images, for a trial")
     p.add_argument("--preview", action="store_true", help="only save preview.png")
     return p.parse_args()
@@ -216,7 +248,10 @@ def preview(df, args, names, path, n=8, cell=160):
         draw.text((5, row * cell + cell // 2), name, fill="black")
         for col, p in enumerate(sample):
             with Image.open(os.path.join(args.image_root, p)) as opened:
-                img = CONDITIONS[name][1](opened.convert("RGB"))
+                img = opened.convert("RGB")
+                if name in EXTRA_CONDITIONS:
+                    img = at_input_size(img, args.img_size, args.padding)
+                img = CONDITIONS[name][1](img)
             img.thumbnail((cell - 6, cell - 6))
             sheet.paste(img, (150 + col * cell, row * cell))
     sheet.save(path)
@@ -272,7 +307,9 @@ def main():
     df = read_csv(args.test_csv, args.image_root, args.file_col, args.label_col)
     if args.limit:
         df = df.sample(min(args.limit, len(df)), random_state=42).reset_index(drop=True)
-    names = args.conditions or list(CONDITIONS)
+    names = args.conditions or (list(CONDITIONS) if args.extra else BASE_NAMES)
+    # keep the original summary.csv and preview.png untouched when extras are involved
+    suffix = "_extra" if set(names) & set(EXTRA_CONDITIONS) else ""
     names = ["clean"] + [n for n in names if n != "clean"]
     root = os.path.join(args.out, "robustness" + (f"_limit{args.limit}" if args.limit else ""))
     pred_dir = os.path.join(root, "predictions")
@@ -281,7 +318,7 @@ def main():
     os.makedirs(MASK_DIR, exist_ok=True)
 
     if args.preview:
-        preview(df, args, names, os.path.join(root, "preview.png"))
+        preview(df, args, names, os.path.join(root, f"preview{suffix}.png"))
         return
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -327,16 +364,17 @@ def main():
                 right_to_wrong=int((was_right & ~right).sum()),
                 wrong_to_right=int((~was_right & right).sum()),
                 clean_confidence=c["confidence"].mean(), confidence=r["confidence"].mean()))
-        pd.DataFrame(summary).to_csv(os.path.join(root, "summary.csv"), index=False)
+        pd.DataFrame(summary).to_csv(os.path.join(root, f"summary{suffix}.csv"), index=False)
 
     table = pd.DataFrame(summary)
     print("\nPredictions changed (%), mean per group:")
     print(table[table["group"] != "clean"].pivot_table(
         index="model", columns="group", values="changed_pct").round(2).to_string())
-    print("\nClean top-1 (should match results/summary.csv):")
+    print("\nClean top-1:")
     print(table[table["condition"] == "clean"][["model", "top1"]].to_string(index=False))
-    print(f"\nSaved {os.path.join(root, 'summary.csv')}")
+    print(f"\nSaved {os.path.join(root, f'summary{suffix}.csv')}")
 
 
 if __name__ == "__main__":
     main()
+

@@ -19,6 +19,7 @@ from torch.utils.data import DataLoader
 
 from data import (FeatherDataset, FeatureAugmentedFeatherDataset, build_class_map,
                   get_transforms, normalize_relative_path, read_csv, save_class_map)
+from augment import CHOICES, AugmentedFeatherDataset
 import models  # noqa: F401  (registers all models)
 from registry import build_model, resolve_names
 
@@ -51,6 +52,15 @@ def get_args():
                    help="re-extract handcrafted features even if cached files exist")
     p.add_argument("--padding", action="store_true",
                    help="keep aspect ratio and pad with white instead of stretching")
+    # optional augmentation: with none of these, training is unchanged
+    p.add_argument("--augment", nargs="+", choices=CHOICES, default=[])
+    p.add_argument("--rotate-deg", type=float, default=30, help="max rotation either way")
+    p.add_argument("--jitter", type=float, default=0.25, help="brightness/contrast/saturation range")
+    p.add_argument("--hue", type=float, default=0.03, help="hue range, fraction of the colour wheel")
+    p.add_argument("--noise-prob", type=float, default=0.3, help="share of images given a noise type")
+    p.add_argument("--bg-dir", default=None, help="folder of backgrounds to paste feathers on")
+    p.add_argument("--mask-dir", default="generated/masks")
+    p.add_argument("--bg-prob", type=float, default=0.5)
     return p.parse_args()
 
 
@@ -245,6 +255,14 @@ def main():
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+    augmented = bool(args.augment or args.bg_dir)
+    if augmented:
+        for name in names:
+            wdir = os.path.join(args.out, "weights", name)
+            if (os.path.exists(os.path.join(wdir, "best.pt"))
+                    and not os.path.exists(os.path.join(wdir, "aug_config.json"))):
+                raise SystemExit(f"{wdir} holds a run without augmentation. Use another --out.")
+
     df = read_csv(args.train_csv, args.image_root, args.file_col, args.label_col)
     cmap = build_class_map(df)
     os.makedirs(args.out, exist_ok=True)
@@ -260,6 +278,18 @@ def main():
         probe = build_model(name, len(cmap), pretrained=False)
         model_needs_handcrafted[name] = getattr(probe, "uses_handcrafted", False) and not args.no_handcrafted
         del probe
+
+    if augmented:
+        # handcrafted vectors are cached from clean images, so they would not match
+        if any(model_needs_handcrafted.values()):
+            raise SystemExit("--augment/--bg-dir do not support fusion models")
+        tr_ds = AugmentedFeatherDataset(tr_df, args.image_root, cmap, args)  # validation stays clean
+        keys = ["augment", "rotate_deg", "jitter", "hue", "noise_prob", "bg_dir", "bg_prob"]
+        for name in names:
+            wdir = os.path.join(args.out, "weights", name)
+            os.makedirs(wdir, exist_ok=True)
+            with open(os.path.join(wdir, "aug_config.json"), "w") as config_file:
+                json.dump({k: getattr(args, k) for k in keys}, config_file, indent=2)
 
     fused_tr_ds = fused_va_ds = None
     handcrafted_dim = 0

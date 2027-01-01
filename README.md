@@ -4,7 +4,7 @@ Course project (COMP3040 Computer Vision, VinUniversity). Given an image of a si
 
 The code is a small modular framework: models, training, testing and plotting are separate stages that communicate through files, so a stage can be re-run on its own and a new model can be added with one file.
 
-**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split, with an interpretability analysis (Grad-CAM, top-activating channels), a padding ablation and a robustness test. See the [interpretability report](CompVis_interpretability_report.pdf).
+**Current status:** four backbones, each with and without handcrafted features, are benchmarked on the top-100 species split, with an interpretability analysis (Grad-CAM, top-activating channels), a padding ablation and a robustness test. ResNet-50 and EfficientNet-B0 have also been trained with augmentation and generated backgrounds. See the [interpretability report](CompVis_interpretability_report.pdf) and the [augmentation report](docs/augmentation_report.md).
 
 ## Results
 
@@ -83,6 +83,63 @@ python robustness.py --out outputs_top100_pad --padding
 
 Results are in `<out>/robustness/summary.csv`. Finished conditions are reused, so delete `<out>/robustness/predictions/` after retraining or changing a condition. The first run downloads the U2-Net weights and saves masks to `<out>/robustness_masks_u2net/`.
 
+## Augmentation and generated backgrounds
+
+Three setups are compared: **baseline** (crop and flip), **aug** (plus rotation and colour jitter) and **aug + bg** (plus Stable Diffusion backgrounds behind the feather). TBD marks runs not yet done.
+
+<!-- BEGIN:clean -->
+| Model | Training | Top-1 (%) | Macro-F1 (%) | ECE (%) | Train (min) | Mean top-1 over all changes (%) |
+| --- | --- | --- | --- | --- | --- | --- |
+| resnet50 | baseline | 97.86 | 97.73 | 0.85 | 31.9 | 62.3 |
+| resnet50 | aug | 96.39 | 96.11 | 1.04 | 38.8 | 72.2 |
+| resnet50 | aug + bg | 93.61 | 93.21 | 1.45 | 45.4 | 75.3 |
+| efficientnet_b0 | baseline | 95.85 | 95.62 | 1.98 | 23.3 | 56.3 |
+| efficientnet_b0 | aug | 93.81 | 93.22 | 3.35 | 37.5 | 74.7 |
+| efficientnet_b0 | aug + bg | 90.39 | 89.60 | 4.31 | 43.8 | 73.7 |
+| bcnn | baseline | 95.15 | 94.92 | 13.72 | 52.2 | 61.3 |
+| bcnn | aug | TBD | TBD | TBD | TBD | TBD |
+| bcnn | aug + bg | TBD | TBD | TBD | TBD | TBD |
+| swin_t | baseline | 96.99 | 96.80 | 0.83 | 42.2 | 76.7 |
+| swin_t | aug | TBD | TBD | TBD | TBD | TBD |
+| swin_t | aug + bg | TBD | TBD | TBD | TBD | TBD |
+<!-- END:clean -->
+
+Predictions changed (%), lower is better:
+
+<!-- BEGIN:changed -->
+| Model | Training | Background | Lighting | Colour | Orientation | Quality | Noise |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| resnet50 | baseline | 48.3 | 13.2 | 24.9 | 35.2 | 22.1 | 88.3 |
+| resnet50 | aug | 42.0 | 3.8 | 22.0 | 11.5 | 19.6 | 81.5 |
+| resnet50 | aug + bg | 13.2 | 4.9 | 17.9 | 15.1 | 23.4 | 76.4 |
+| efficientnet_b0 | baseline | 66.7 | 15.2 | 17.8 | 56.4 | 32.3 | 72.1 |
+| efficientnet_b0 | aug | 33.8 | 4.2 | 16.0 | 13.4 | 22.1 | 68.9 |
+| efficientnet_b0 | aug + bg | 18.8 | 5.5 | 15.8 | 16.6 | 24.6 | 72.2 |
+| bcnn | baseline | 46.0 | 16.3 | 17.4 | 38.2 | 33.6 | 87.2 |
+| bcnn | aug | TBD | TBD | TBD | TBD | TBD | TBD |
+| bcnn | aug + bg | TBD | TBD | TBD | TBD | TBD | TBD |
+| swin_t | baseline | 41.7 | 6.8 | 18.8 | 22.8 | 25.7 | 24.1 |
+| swin_t | aug | TBD | TBD | TBD | TBD | TBD | TBD |
+| swin_t | aug + bg | TBD | TBD | TBD | TBD | TBD | TBD |
+<!-- END:changed -->
+
+- Augmentation lowers clean top-1 by 1.5 to 2 points, and adding backgrounds lowers it by 4 to 5.5 points.
+- Generated backgrounds cut background-driven prediction changes sharply, but give little or no gain elsewhere.
+- Noise remains a major weakness. No noise type was used in training.
+
+```bash
+python generate.py backgrounds --n 300
+python generate.py masks
+python train.py --models resnet50 efficientnet_b0 --train-csv data/train_top_100_species.csv \
+  --out outputs_aug_bg --img-size 224 --epochs 20 --warmup-epochs 5 \
+  --augment rotate brightness contrast saturation hue --bg-dir generated/backgrounds
+python robustness.py --out outputs_aug_bg --extra
+python compare_runs.py --runs outputs_top100 outputs_top100_pad outputs_aug outputs_aug_bg
+python report_tables.py
+```
+
+Omit `--bg-dir` and use `--out outputs_aug` for the aug setup. `--augment` also accepts `gaussian saltpepper blur jpeg downscale`. Augmentation does not support `_fusion` models. Steps for adding models are in the [augmentation report](docs/augmentation_report.md#adding-b-cnn-and-swin-t-powershell).
+
 ## Padding ablation
 
 `--padding` keeps the aspect ratio and pads with white instead of stretching to a square. Top-1 fell by 0.9 to 2.3 points across all eight models (exact McNemar, Holm-corrected p <= 0.01), so stretching remains the main setting. Use the flag for training, testing and `interpret.py` alike, with a separate `--out`:
@@ -141,6 +198,13 @@ Each block is L2-normalised and weighted, then the blocks are concatenated. Fusi
 ├── interpret.py           Grad-CAM, top-activating channels, deletion test
 ├── robustness.py          prediction changes under controlled image changes
 ├── compare_padding.py     McNemar tests for padding and fusion
+├── augment.py             optional training augmentation
+├── corruptions.py         noise and quality changes
+├── generate.py            generated backgrounds and feather masks
+├── compare_runs.py        merges results of all runs
+├── report_tables.py       refills the tables in README and report
+├── comparison/            master.csv, overview.csv
+├── docs/                  reports
 ├── check_duplicates.py    train/test duplicate check (top-100 split)
 └── outputs_<split>/       one folder per experiment
 
@@ -197,7 +261,7 @@ The commands use bash syntax. In PowerShell, write the model names directly afte
 | `figures/compare/` | figures comparing all models, pairwise tests |
 | `figures/<model>/` | curves, confusion matrix, per-species and per-order accuracy, calibration, errors |
 | `explain/` | Grad-CAM cases, channel galleries, deletion test |
-| `robustness/` | predictions per condition, `summary.csv`, `preview.png` |
+| `robustness/` | predictions per condition, `summary.csv`, `summary_extra.csv` (with `--extra`), `preview.png` |
 
 ## Adding a new model
 
@@ -224,7 +288,10 @@ Optional class attributes and methods: `hparams` (learning rates and weight deca
 - [ ] Repeat with several seeds
 - [ ] Ablation of the handcrafted feature blocks
 - [ ] FLOPs and end-to-end inference time
-- [ ] Rotation and colour-jitter augmentation; all-species experiments
+- [x] Rotation and colour-jitter augmentation (ResNet-50, EfficientNet-B0)
+- [x] Generated-background augmentation (ResNet-50, EfficientNet-B0)
+- [ ] Augmented B-CNN and Swin-T
+- [ ] All-species experiments
 - [x] Interpretability (Grad-CAM, top-activating channels)
 - [x] Padding ablation
 - [x] Robustness to lighting, colour, orientation and background changes
