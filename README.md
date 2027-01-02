@@ -126,6 +126,7 @@ Predictions changed (%), lower is better:
 - Augmentation costs clean top-1: 1.5 to 5.5 points with rotation and colour jitter, and 4 to 11 points with backgrounds added. B-CNN loses the most.
 - Orientation and lighting robustness improve in all four models.
 - Generated backgrounds cut background-driven prediction changes by 44 to 69% compared with aug alone in all four models, but slightly worsen lighting, orientation and quality results.
+- In all four models, training with generated backgrounds moved more Grad-CAM heat onto the feather (3.6 to 8.9 points over baseline). The shift is modest, and the feather masks behind these results sometimes miss downy parts.
 - No noise type was used in training, and augmentation does not solve noise. Swin-T is far more noise-tolerant than the others.
 - Swin-T with backgrounds has the highest mean top-1 over all changes (81.0%). The ResNet-50 baseline remains the most accurate on clean images (97.86%).
 
@@ -203,6 +204,7 @@ Each block is L2-normalised and weighted, then the blocks are concatenated. Fusi
 ├── augment.py             optional training augmentation
 ├── corruptions.py         noise and quality changes
 ├── generate.py            generated backgrounds and feather masks
+├── attention_on_feather.py  Grad-CAM heat inside the feather mask
 ├── compare_runs.py        merges results of all runs
 ├── report_tables.py       refills the tables in README and report
 ├── comparison/            master.csv, overview.csv
@@ -292,7 +294,7 @@ Optional class attributes and methods: `hparams` (learning rates and weight deca
 - [ ] FLOPs and end-to-end inference time
 - [x] Rotation and colour-jitter augmentation (four backbones)
 - [x] Generated-background augmentation (four backbones)
-- [ ] Interpretability of the augmented models
+- [x] Interpretability of the augmented models
 - [ ] All-species experiments
 - [x] Interpretability (Grad-CAM, top-activating channels)
 - [x] Padding ablation

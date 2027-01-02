@@ -1,6 +1,6 @@
 # Richer training data: progress report
 
-Top-100 split, 224 px, 20 epochs (5 warm-up), seed 42, 2,988 test images. Status on 2 January 2027: all four backbones are trained and tested in the three setups. Interpretability of the augmented runs is pending.
+Top-100 split, 224 px, 20 epochs (5 warm-up), seed 42, 2,988 test images. Status on 2 January 2027: all four backbones are trained and tested in the three setups. The augmented runs also have an interpretability analysis.
 
 ## What was added and changed
 
@@ -131,45 +131,91 @@ Plain black, grey, white and wood backgrounds were not in the generation prompts
 - Training and the background tests use the same U2-Net masking.
 - Background tests cover only images with a usable mask.
 - Averages over changes depend on which changes and strengths we chose.
+- U2-Net masks can drop downy barbs. The same method is used to train aug + bg, to test backgrounds and to measure attention, which may favour that setup. Grad-CAM maps are coarse.
 - `_fusion` models are excluded because their handcrafted features come from clean images.
 
 ## Next steps
 
 - [x] Train and test B-CNN and Swin-T in both augmented setups
-- [ ] Grad-CAM on augmented runs
+- [x] Grad-CAM, deletion test and heat-on-feather measure on augmented runs
+- [x] Check the mask outlines and heatmaps on the example images
+- [ ] Rate about 50 masks as good or bad, to measure how often they cut off feather parts
+- [ ] If many are bad: improve the masks, retrain aug + bg and rerun the background and attention tests
 - [ ] McNemar tests between setups
 - [ ] Compare training and validation curves in `history.csv`, then try `--bg-prob 0.25`, to explain the clean drop
 - [ ] Optionally train with noise, and report those tests as seen
 
-## Interpretability of augmented runs (pending)
+## Interpretability of augmented runs
 
 Question: did training on generated backgrounds move the model's attention onto the feather?
 
-Deletion test: drop in predicted-class probability when the hottest 20% of the Grad-CAM map is hidden, compared with hiding a shifted region (hot / shifted).
+### Heat on the feather
+
+`attention_on_feather.py` measures the share of Grad-CAM heat (predicted class) inside the U2-Net feather mask, on the same 500 random test images for all 12 runs. The feather covers 50.3% of these images on average. **Lift** is the share of heat on the feather minus that area, so 0 means no better than spreading heat evenly. Values are percentage points, with 95% bootstrap intervals for the paired change.
+
+| Model | baseline | aug | aug + bg | aug − baseline | aug + bg − baseline |
+| --- | --- | --- | --- | --- | --- |
+| ResNet-50 | 8.2 | 7.0 | 13.7 | -1.2 (-1.5 to -0.8) | +5.5 (+5.0 to +5.9) |
+| Swin-T | 4.8 | 5.6 | 9.2 | +0.8 (+0.5 to +1.1) | +4.4 (+4.1 to +4.8) |
+| B-CNN | 7.5 | 9.8 | 16.5 | +2.2 (+1.4 to +3.0) | +8.9 (+8.0 to +9.9) |
+| EfficientNet-B0 | 20.1 | 17.5 | 23.6 | -2.6 (-3.0 to -2.1) | +3.6 (+3.1 to +4.1) |
+
+Share of heat on the feather (%):
 
 | Model | baseline | aug | aug + bg |
-|---|---|---|---|
-| ResNet-50 | 0.457 / 0.127 | TBD | TBD |
-| Swin-T | 0.214 / 0.074 | TBD | TBD |
-| B-CNN | 0.589 / 0.335 | TBD | TBD |
-| EfficientNet-B0 | 0.930 / 0.912 | TBD | TBD |
+| --- | --- | --- | --- |
+| ResNet-50 | 58.5 | 57.3 | 63.9 |
+| Swin-T | 55.1 | 55.9 | 59.5 |
+| B-CNN | 57.8 | 60.0 | 66.7 |
+| EfficientNet-B0 | 70.3 | 67.8 | 73.9 |
 
-Run all four models in one command, because `explain/summary.csv` is overwritten each time:
+- **Backgrounds moved attention toward the feather in all four models**, by 3.6 to 8.9 points over baseline. All four intervals are above zero, and they stay so on the images that every run classified correctly.
+- **Rotation and colour jitter alone did not do this consistently.** Lift rose slightly for Swin-T and B-CNN and fell slightly for ResNet-50 and EfficientNet-B0.
+- **The hottest 20% of pixels agrees.** With aug + bg, the share of these on the feather rose by 3 to 12 points. The single hottest pixel improved clearly only for Swin-T and B-CNN.
+- **The shift is modest.** With aug + bg, 26 to 41% of the heat still falls outside the mask. This overstates the heat off the feather, because the masks miss some feather parts (see below).
+- **Lift does not predict background robustness across models.** The EfficientNet-B0 baseline had the highest lift of any baseline, yet was the most sensitive to background changes. Compare setups within a model only.
 
-```powershell
-python interpret.py --models resnet50 bcnn efficientnet_b0 swin_t --out outputs_aug
-python interpret.py --models resnet50 bcnn efficientnet_b0 swin_t --out outputs_aug_bg
-```
+Together with the background test (predictions changed fall sharply with aug + bg), this is consistent with the models relying less on the background. It does not prove that this shift causes the robustness gain.
 
-By default the example species are the 5 with the lowest recall for the first model, so they can differ between runs. To compare heatmaps side by side, pass the species used in the baseline run with `--species`.
+### What the example figures show
 
-A higher drop alone does not show that attention is on the feather. Check the hot-to-shifted gap and look at the heatmap cases.
+These are observations on the six random images in `comparison/attention/figure_*.png`, not measurements.
+
+- **The masks are not reliable everywhere.** On *Polyplectron schleiermacheri* the mask keeps only the patterned tip and drops the downy base and shaft. On *Aix sponsa* it drops much of the downy barbs. Neighbouring feathers in other images count as background.
+- **This affects more than the attention measure.** Background replacement in aug + bg training and in the background tests uses the same U2-Net method, so parts outside the mask are replaced. aug + bg may have learned to rely less on down, and the background test may favour it. This could also explain part of its clean-accuracy drop. None of this has been measured.
+- **Most heatmaps change little between setups.** For *Anser fabalis*, for example, ResNet-50 and EfficientNet-B0 look at the same shaft region in all three.
+- **More heat inside the mask is not always better.** On *Dendrocopos major*, ResNet-50 and EfficientNet-B0 with aug + bg move from the quill base to the vane, and both then predict wrongly.
+- **Maps differ in quality by model.** Swin-T maps are broad and reach the image corners, and B-CNN maps are scattered. Small lift differences for these models deserve less weight.
+
+### Case images from `interpret.py`
+
+From `explain/cases_*.png`. The six correct cases are the same images in both augmented runs. The mistake cases are chosen per run.
+
+- **ResNet-50 moves from the feather base to the vane with aug + bg** on three of the six correct cases (*Circus aeruginosus*, *Caprimulgus climacurus*, *Phasianus colchicus*). On the pheasant it moves from the down to the orange tip. This fits the concern that the masks cut off down, but does not prove it.
+- **EfficientNet-B0 changes little**, and B-CNN stays scattered.
+- **One clear background error is fixed.** On an *Accipiter gentilis* photo on blue (`..._00287.jpg`), ResNet-50 predicts *Chordeiles minor* in the baseline (0.46) and in aug (0.97), with the aug heat on the background. With aug + bg it is no longer a mistake. This is a single example.
+- **Some mistakes persist in all three setups.** ResNet-50 misses `mergus_merganser_00029` (always as *Melanitta nigra*) and `phoenicurus_ochruros_00087` every time. Their labels are worth checking by eye.
+- ***Aythya marila* is still confused with *A. fuligula*** by ResNet-50 (3, 2 and 3 of 26 test images in baseline, aug and aug + bg).
+
+### Deletion test
+
+Drop in predicted-class probability when the hottest 20% of the Grad-CAM map is hidden, compared with hiding a shifted region (hot / shifted), on 200 images.
+
+| Model | baseline | aug | aug + bg |
+| --- | --- | --- | --- |
+| ResNet-50 | 0.457 / 0.127 | 0.370 / 0.064 | 0.434 / 0.057 |
+| Swin-T | 0.214 / 0.074 | 0.183 / 0.034 | 0.196 / 0.041 |
+| B-CNN | 0.589 / 0.335 | 0.476 / 0.203 | 0.424 / 0.108 |
+| EfficientNet-B0 | 0.930 / 0.912 | 0.281 / 0.028 | 0.323 / 0.025 |
+
+The hot region matters more than the shifted one in every augmented run. EfficientNet-B0 changes most: its baseline heatmaps could not be validated (0.930 against 0.912), and the augmented ones can. This test shows that the heatmaps mark regions the model relies on, not that those regions are on the feather.
 
 ## Rebuilding the tables
 
 ```powershell
 python compare_runs.py --runs outputs_top100 outputs_top100_pad outputs_aug outputs_aug_bg
 python report_tables.py
+python attention_on_feather.py
 ```
 
-`compare_runs.py` also collects the Grad-CAM values into `comparison/overview.csv`. Fill the deletion-test table above by hand.
+`compare_runs.py` also collects the Grad-CAM values into `comparison/overview.csv`. The interpretability tables above are filled by hand.

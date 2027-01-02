@@ -169,7 +169,7 @@ def overlay(ax, img, heat=None, title=""):
     ax.imshow(img)
     if heat is not None:
         ax.imshow(heat, cmap="jet", alpha=0.45, vmin=0, vmax=1)
-    ax.set_title(title, fontsize=7)
+    ax.set_title(title, fontsize=9)
     ax.axis("off")
 
 
@@ -254,7 +254,7 @@ def case_figure(cases, col_names, panels, ds, idx, args, path, title):
         for c, name in enumerate(col_names):
             cam, note = panels[name][i]
             overlay(axes[r, c + 1], img, cam, f"{name}\n{note}")
-    fig.suptitle(title)
+    fig.suptitle(title, fontsize=14, y=0.99)
     fig.tight_layout()
     fig.savefig(path, dpi=130)
     plt.close(fig)
@@ -292,7 +292,7 @@ def main():
         s = scan(model, layer, loader, hand, labels, device)
         conf, pred = s["probs"].max(1)
         correct = pred == labels
-        print(f"[{name}] top-1 {correct.float().mean():.4f}  (should match results/summary.csv)")
+        print(f"[{name}] top-1 {correct.float().mean():.4f}")
 
         if cases is None:          # chosen once, by the first model
             right, seen = [], set()
