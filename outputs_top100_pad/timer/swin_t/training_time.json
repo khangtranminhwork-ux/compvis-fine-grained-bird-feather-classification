@@ -1,0 +1,8 @@
+{
+  "model": "swin_t",
+  "output_dir": "outputs_top100_pad",
+  "total_seconds": 2568.47,
+  "formatted_time": "0h 42m 48s",
+  "epochs": 20,
+  "seconds_per_epoch": 128.42
+}

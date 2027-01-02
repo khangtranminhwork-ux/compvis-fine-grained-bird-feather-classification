@@ -1,0 +1,8 @@
+{
+  "model": "resnet50",
+  "output_dir": "outputs_top100_pad",
+  "total_seconds": 27.229,
+  "num_images": 2988,
+  "ms_per_image": 9.11,
+  "fps": 109.73
+}

@@ -1,0 +1,8 @@
+{
+  "model": "resnet50",
+  "output_dir": "outputs_top100_pad",
+  "total_seconds": 1902.27,
+  "formatted_time": "0h 31m 42s",
+  "epochs": 20,
+  "seconds_per_epoch": 95.11
+}
