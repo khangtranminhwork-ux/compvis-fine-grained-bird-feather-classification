@@ -124,9 +124,38 @@ Plain black, grey, white and wood backgrounds were not in the generation prompts
 | Balance of accuracy and robustness | ResNet-50 aug | 96.39 | 72.2 |
 | Varied photos, as in the planned app | Swin-T aug + bg | 92.94 | 81.0 |
 
+## Significance tests
+
+`mcnemar_runs.py` runs exact McNemar tests on the same test images, with Holm correction (clean: one family of 12 tests; robustness: one family per model and pair over 30 conditions). Output: `comparison/mcnemar_runs.csv`.
+
+- **Every clean-accuracy loss is significant** (all 12 model and pair tests, corrected p < 0.0001), including aug + bg against aug. The drops are not chance. They are one-seed results, so this does not show they would repeat with another seed.
+- **Background gains are significant everywhere.** Compared with aug alone, aug + bg improves all 16 background tests (4 models x 4 backgrounds).
+- **Against the baseline, aug** significantly improves 16 of 32 orientation tests and 11 of 16 lighting tests, and makes 7 orientation and 1 lighting test worse. Colour and noise are mixed (11 better and 12 worse for colour, 6 better and 9 worse for noise).
+- **The price of aug + bg is also significant.** Against aug alone, it is significantly worse on all 16 lighting tests, all 12 quality tests and 30 of 32 orientation tests. Colour is mostly worse (19 of 28) and noise is mixed.
+
+Counts are over model x condition tests, which are not independent, so read them as a pattern rather than as separate findings.
+
+## Mask check
+
+`rate_masks.py`: 50 random masks rated by eye by one person (strict rating) for each split. Tiles show the image with the mask outline and the feather cut out on green. `c` (cut off) is any real missing part of the feather, not graded by severity.
+
+| Rating | Training masks (used by aug + bg) | Test masks (used by background tests and attention) |
+|---|---|---|
+| good | 26 | 26 |
+| minor | 8 | 1 |
+| cut off | 13 (26%, 95% CI 16 to 40) | 19 (38%, 95% CI 26 to 52) |
+| extra | 3 (6%) | 4 (8%) |
+| usable (good + minor) | 34 (68%) | 27 (54%) |
+
+- **Cut-off masks are common, and more so on the test images.** The rater describes most of the cut-offs as mild and the extras as almost always harmless, but severity was not recorded.
+- **Cut-off masks are smaller** (mean area 38% of the image in training, 43% in test, against 52 to 55% for good masks), as expected.
+- **Ducks, geese, waders and gulls appear often** among the cut-off masks (for example *Haematopus*, *Pluvialis*, *Aix*), which suggests downy feathers are the weak point. This is an impression from 32 masks, not a tested pattern.
+- **Effect on results is unknown.** A cut-off mask means the outside part of a feather is swapped for a new background in training, and counted as background in the background tests and in the attention measure. This can change the aug + bg result in either direction.
+
 ## Limits
 
-- One seed and no significance test between setups.
+- One seed. McNemar tests cover test-image sampling, not training variability.
+- 26% of training masks and 38% of test masks were rated as cutting off part of the feather (one strict rater, no severity grade).
 - The cause of the clean-accuracy drop is not established. Possible causes: the baseline relies on background or specimen-sheet cues, 20 epochs are too few for the harder data, or mask errors cut off parts of feathers.
 - Training and the background tests use the same U2-Net masking.
 - Background tests cover only images with a usable mask.
@@ -139,9 +168,9 @@ Plain black, grey, white and wood backgrounds were not in the generation prompts
 - [x] Train and test B-CNN and Swin-T in both augmented setups
 - [x] Grad-CAM, deletion test and heat-on-feather measure on augmented runs
 - [x] Check the mask outlines and heatmaps on the example images
-- [ ] Rate about 50 masks as good or bad, to measure how often they cut off feather parts
-- [ ] If many are bad: improve the masks, retrain aug + bg and rerun the background and attention tests
-- [ ] McNemar tests between setups
+- [x] Rate 50 training and 50 test masks
+- [ ] Grade the cut-off masks as mild or severe; if many are severe, improve the masks (for example a larger mask model), retrain aug + bg and rerun the background and attention tests
+- [x] McNemar tests between setups
 - [ ] Compare training and validation curves in `history.csv`, then try `--bg-prob 0.25`, to explain the clean drop
 - [ ] Optionally train with noise, and report those tests as seen
 
